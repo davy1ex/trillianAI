@@ -2,12 +2,12 @@ openapi: "3.1.0"
 info:
   title: SimpleAgent Backend API
   description: |
-    Express backend on top of LM Studio SDK.
+    Express backend proxying LM Studio REST API (`POST /api/v1/chat`).
 
     Provides:
     - CRUD for conversations and messages (in-memory storage)
-    - LLM inference with streaming via SSE (model: Qwen 3 4B)
-    - Reasoning extraction via `[REASONING]` / `[/REASONING]` markers
+    - LLM inference with streaming via SSE
+    - Reasoning content from LM Studio native `reasoning.delta` events
   version: "1.0.0"
 servers:
   - url: "http://localhost:3001"
@@ -337,46 +337,45 @@ paths:
           application/json:
             schema:
               type: object
-      required: [prompt]
-      properties:
-        prompt:
-          type: string
-          description: The user message
-          example: "What is the meaning of life?"
-        conversationId:
-          type: string
-          format: uuid
-          description: |
-            ID of existing conversation. If omitted, a new conversation
-            is created automatically.
-        enableReasoning:
-          type: boolean
-          description: |
-            When `true` the backend injects a reasoning instruction into
-            the system prompt and parses `[REASONING]…[/REASONING]` markers
-            in the model output, emitting reasoning fragments as separate
-            `reasoning` SSE events.
-          default: true
-        baseUrl:
-          type: string
-          description: |
-            LM Studio server HTTP URL (e.g. `http://localhost:1234`).
-            If omitted, the server uses its default or environment
-            configuration.
-          example: "http://localhost:1234"
-        modelName:
-          type: string
-          description: |
-            Model identifier to use for inference (e.g. `qwen/qwen3-4b-2507`).
-            If omitted, the server uses its default or environment
-            configuration.
-          example: "qwen/qwen3-4b-2507"
-        systemPrompt:
-          type: string
-          description: |
-            System prompt to prepend to the conversation. If provided, it is
-            sent as a `system` role message before the conversation history.
-          example: "You are a helpful assistant."
+              required: [prompt]
+              properties:
+                prompt:
+                  type: string
+                  description: The user message
+                  example: "What is the meaning of life?"
+                conversationId:
+                  type: string
+                  format: uuid
+                  description: |
+                    ID of existing conversation. If omitted, a new conversation
+                    is created automatically.
+                reasoningLevel:
+                  type: string
+                  enum: [off, low, medium, high, on]
+                  description: |
+                    Reasoning effort level passed directly to the LM Studio
+                    `POST /api/v1/chat` endpoint. Models that do not support the
+                    selected level automatically fall back to `on`.
+                  default: on
+                baseUrl:
+                  type: string
+                  description: |
+                    LM Studio server HTTP URL (e.g. `http://localhost:1234`).
+                    If omitted, the server uses its default or environment
+                    configuration.
+                  example: "http://localhost:1234"
+                modelName:
+                  type: string
+                  description: |
+                    Model identifier to use for inference (e.g. `qwen/qwen3-4b-2507`).
+                    If omitted, the server uses its default or environment
+                    configuration.
+                  example: "qwen/qwen3-4b-2507"
+                systemPrompt:
+                  type: string
+                  description: |
+                    System prompt sent to the LM Studio API as `system_prompt`.
+                  example: "You are a helpful assistant."
       responses:
         "200":
           description: SSE stream of generated tokens
@@ -385,7 +384,9 @@ paths:
               schema:
                 type: string
                 description: |
-                  Each line follows the SSE protocol.
+                  Each line follows the SSE protocol. The backend maps LM
+                  Studio streaming events (`message.delta` / `reasoning.delta`)
+                  into the simplified schema below.
 
                   Events:
 
@@ -418,7 +419,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "500":
-          description: Model not loaded or prediction failed
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: LM Studio API returned an error
           content:
             application/json:
               schema:
