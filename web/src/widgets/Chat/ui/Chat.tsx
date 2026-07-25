@@ -102,6 +102,7 @@ export const Chat = () => {
   const setMessages = useMessageStore((s) => s.setMessages)
   const addMessage = useMessageStore((s) => s.addMessage)
   const appendChunk = useMessageStore((s) => s.appendChunk)
+  const provider = useSettingsStore((s) => s.provider)
   const reasoningLevel = useSettingsStore((s) => s.reasoningLevel)
   const systemPrompt = useSettingsStore((s) => s.systemPrompt)
   const baseUrl = useSettingsStore((s) => s.baseUrl)
@@ -174,6 +175,7 @@ export const Chat = () => {
         baseUrl,
         modelName,
         systemPrompt,
+        provider,
       )
     }
 
@@ -186,7 +188,7 @@ export const Chat = () => {
         send(conv.id)
       })
     }
-  }, [input, activeConversationId, isStreaming, conversations, addMessage, appendChunk, setConversations, setActiveConversation, renameConversation, reasoningLevel, systemPrompt, baseUrl, modelName])
+  }, [input, activeConversationId, isStreaming, conversations, addMessage, appendChunk, setConversations, setActiveConversation, renameConversation, provider, reasoningLevel, systemPrompt, baseUrl, modelName])
 
   return (
     <div className={styles.container}>

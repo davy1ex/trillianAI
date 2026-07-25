@@ -2,13 +2,15 @@ openapi: "3.1.0"
 info:
   title: SimpleAgent Backend API
   description: |
-    Express backend proxying LM Studio REST API (`POST /api/v1/chat`).
+    Express backend proxying LM Studio REST API (`POST /api/v1/chat`)
+    or OpenRouter chat completions via the OpenRouter TypeScript SDK.
 
     Provides:
     - CRUD for conversations and messages (in-memory storage)
     - LLM inference with streaming via SSE
-    - Reasoning content from LM Studio native `reasoning.delta` events
-  version: "1.0.0"
+    - Reasoning content (LM Studio native `reasoning.delta` events or OpenRouter `delta.reasoning`)
+    - Provider selection: `lmstudio` or `openrouter`
+  version: "1.1.0"
 servers:
   - url: "http://localhost:3001"
     description: Local dev server
@@ -303,7 +305,7 @@ paths:
                       type: string
                     provider:
                       type: string
-                      enum: [lmstudio]
+                      enum: [lmstudio, openrouter]
 
   /api/models/active:
     get:
@@ -322,7 +324,7 @@ paths:
                     example: "qwen/qwen3-4b-2507"
                   provider:
                     type: string
-                    enum: [lmstudio]
+                    enum: [lmstudio, openrouter]
                   status:
                     type: string
                     enum: [loaded]
@@ -371,12 +373,20 @@ paths:
                     If omitted, the server uses its default or environment
                     configuration.
                   example: "qwen/qwen3-4b-2507"
-                systemPrompt:
+                  systemPrompt:
+                    type: string
+                    description: |
+                      System prompt sent to the LM Studio API as `system_prompt`.
+                    example: "You are a helpful assistant."
+                provider:
                   type: string
+                  enum: [lmstudio, openrouter]
                   description: |
-                    System prompt sent to the LM Studio API as `system_prompt`.
-                  example: "You are a helpful assistant."
-      responses:
+                    LLM provider to use for inference. When `openrouter`, the
+                    `OPENROUTER_API_KEY` environment variable must be set on the
+                    server.
+                  default: lmstudio
+              responses:
         "200":
           description: SSE stream of generated tokens
           content:

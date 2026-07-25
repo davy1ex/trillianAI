@@ -18,10 +18,11 @@ export function sendChatMessageSSE(
   baseUrl?: string,
   modelName?: string,
   systemPrompt?: string,
+  provider: 'lmstudio' | 'openrouter' = 'lmstudio',
 ): () => void {
   const controller = new AbortController()
 
-  const body = JSON.stringify({ prompt, conversationId, reasoningLevel, baseUrl, modelName, systemPrompt })
+  const body = JSON.stringify({ prompt, conversationId, reasoningLevel, baseUrl, modelName, systemPrompt, provider })
 
   fetch('/api/chat', {
     method: 'POST',

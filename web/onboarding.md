@@ -52,10 +52,12 @@ src/
   entities/         # Domain models + state
     conversation/    # Conversation type + zustand store
     message/         # Message type + zustand store
+    provider/        # Provider types + model lists
+      model/store.ts #   Provider labels, OpenRouter model presets
     settings/        # Settings store (persisted to localStorage)
-      model/store.ts #   zustand + persist: baseUrl, modelName, reasoningLevel, systemPrompt
+      model/store.ts #   zustand + persist: provider, baseUrl, modelName, reasoningLevel, systemPrompt
   shared/
-    api/             # HTTP clients (chat SSE, conversations CRUD)
+    api/             # HTTP clients (chat SSE, conversations CRUD, models)
     ui/              # Reusable UI primitives
       Markdown.tsx    #   Markdown renderer with GFM + code highlighting
       CodeBlock.tsx   #   Code fence block with language label + copy button
@@ -79,16 +81,16 @@ Sidebar click
 User types + sends
   └→ Chat.handleSend → addMessage(user) + addMessage(assistant)
   └→ sendChatMessageSSE(prompt, conversationId, handlers,
-           reasoningLevel, baseUrl, modelName, systemPrompt)
+           reasoningLevel, baseUrl, modelName, systemPrompt, provider)
          └→ POST /api/chat { prompt, conversationId, reasoningLevel,
-              baseUrl, modelName, systemPrompt }
-             └→ SSE stream: content / reasoning events
-                 └→ appendChunk → message store (reactive re-render)
+              baseUrl, modelName, systemPrompt, provider }
+              └→ SSE stream: content / reasoning events
+                  └→ appendChunk → message store (reactive re-render)
 
 Settings changed
   └→ /settings page → zustand store updates → persisted to localStorage
-  └→ next chat request picks up new values (reasoningLevel, systemPrompt,
-       baseUrl, modelName)
+  └→ next chat request picks up new values (provider, reasoningLevel,
+       systemPrompt, baseUrl, modelName)
 ```
 
 ## Entity schemas
@@ -127,13 +129,15 @@ messagesByConversation: Record<string, Message[]>
 ### Settings (persisted to localStorage)
 
 ```typescript
+type Provider = 'lmstudio' | 'openrouter'
 type ReasoningLevel = 'off' | 'low' | 'medium' | 'high' | 'on'
 
 interface SettingsState {
-  baseUrl: string            // LM Studio server URL (default: http://localhost:1234)
-  modelName: string          // Model identifier (default: qwen/qwen3-4b-2507)
+  provider: Provider          // LLM provider (default: 'lmstudio')
+  baseUrl: string             // LM Studio server URL (default: http://localhost:1234)
+  modelName: string           // Model identifier (default: qwen/qwen3-4b-2507)
   reasoningLevel: ReasoningLevel  // Reasoning effort (default: 'on')
-  systemPrompt: string       // System prompt (default: "You are a helpful assistant.")
+  systemPrompt: string        // System prompt (default: "You are a helpful assistant.")
 }
 ```
 
@@ -145,6 +149,8 @@ interface SettingsState {
 | `POST` | `/api/conversations` | Create `{ title }` |
 | `PATCH` | `/api/conversations/:id` | Rename `{ title }` |
 | `GET` | `/:conversationId/messages` | List messages |
+| `GET` | `/api/models?provider=lmstudio\|openrouter` | List available models |
+| `GET` | `/api/models/active?provider=...` | Get active model |
 | `POST` | `/api/chat` | SSE stream — see body schema below |
 
 ### POST /api/chat body schema
@@ -153,10 +159,11 @@ interface SettingsState {
 |---|---|---|---|
 | `prompt` | `string` | — | User message (required) |
 | `conversationId` | `string` (uuid) | — | Existing conversation; omitted → auto-create |
+| `provider` | `'lmstudio' \| 'openrouter'` | `'lmstudio'` | LLM provider to use |
 | `reasoningLevel` | `string` | `'on'` | Reasoning effort: `off`, `low`, `medium`, `high`, `on` |
-| `baseUrl` | `string` | — | LM Studio server HTTP URL (overrides default) |
+| `baseUrl` | `string` | — | LM Studio server HTTP URL (provider: lmstudio only) |
 | `modelName` | `string` | — | Model identifier (overrides default/env) |
-| `systemPrompt` | `string` | — | System prompt sent to LM Studio API |
+| `systemPrompt` | `string` | — | System prompt sent to the LLM API |
 
 ### SSE event format (POST /api/chat)
 
@@ -171,15 +178,21 @@ event: done
 data: {"conversationId":"...","messageId":"..."}
 ```
 
-The backend proxies the LM Studio `POST /api/v1/chat` REST API. When the model emits reasoning content, LM Studio sends `reasoning.delta` SSE events which the backend translates to `reasoning` events. No marker parsing is needed — reasoning is detected natively by the LM Studio server.
+The backend supports two LLM providers:
 
-If a model does not support the selected `reasoningLevel`, the backend automatically falls back to `'on'`.
+- **LM Studio** (`provider: "lmstudio"`) — proxies `POST /api/v1/chat` to a local LM Studio server. Reasoning is detected natively via LM Studio's `reasoning.delta` SSE events. Falls back to `'on'` level if a model doesn't support the selected `reasoningLevel`.
+- **OpenRouter** (`provider: "openrouter"`) — uses the `@openrouter/sdk` to call OpenAI-compatible chat completions. Requires `OPENROUTER_API_KEY` env var on the backend. Reasoning comes from `delta.reasoning` in streaming chunks. Reasoning effort maps: `off→none`, `low→low`, `medium→medium`, `high→high`, `on→high`.
+
+Both providers emit the same SSE event format so the frontend is provider-agnostic.
 
 ## Settings page
 
 Located at `/settings` (linked from Sidebar). Two-column layout:
 
-- **Model** — Base URL, model name, reasoning level selector
+- **Model** — Provider selector (LM Studio / OpenRouter), then conditional fields:
+  - LM Studio: Base URL (text input), model name (text input)
+  - OpenRouter: model name (select dropdown with popular models)
+  - Reasoning level (common to both providers)
 - **System** — System prompt textarea
 
 All values are stored in a zustand store with `persist` middleware (localStorage key `simpleagent-settings`). Changes take effect on the next chat request — no restart needed.
