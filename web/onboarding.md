@@ -11,6 +11,7 @@
 | Styling | CSS Modules |
 | Lint | ESLint 10 + typescript-eslint |
 | API | `fetch` (SSE for streaming) |
+| Markdown | react-markdown + remark-gfm + rehype-highlight |
 
 ## Quick start
 
@@ -52,9 +53,13 @@ src/
     conversation/    # Conversation type + zustand store
     message/         # Message type + zustand store
     settings/        # Settings store (persisted to localStorage)
-      model/store.ts #   zustand + persist: baseUrl, modelName, enableReasoning, systemPrompt
+      model/store.ts #   zustand + persist: baseUrl, modelName, reasoningLevel, systemPrompt
   shared/
     api/             # HTTP clients (chat SSE, conversations CRUD)
+    ui/              # Reusable UI primitives
+      Markdown.tsx    #   Markdown renderer with GFM + code highlighting
+      CodeBlock.tsx   #   Code fence block with language label + copy button
+      CopyButton.tsx  #   Clipboard copy button with "Copied!" feedback
 ```
 
 Following **Feature-Sliced Design**: `app → pages → widgets → entities → shared`. Dependencies flow strictly top-down.
@@ -73,16 +78,16 @@ Sidebar click
 
 User types + sends
   └→ Chat.handleSend → addMessage(user) + addMessage(assistant)
-      └→ sendChatMessageSSE(prompt, conversationId, handlers,
-           enableReasoning, baseUrl, modelName, systemPrompt)
-          └→ POST /api/chat { prompt, conversationId, enableReasoning,
-               baseUrl, modelName, systemPrompt }
-              └→ SSE stream: content / reasoning events
-                  └→ appendChunk → message store (reactive re-render)
+  └→ sendChatMessageSSE(prompt, conversationId, handlers,
+           reasoningLevel, baseUrl, modelName, systemPrompt)
+         └→ POST /api/chat { prompt, conversationId, reasoningLevel,
+              baseUrl, modelName, systemPrompt }
+             └→ SSE stream: content / reasoning events
+                 └→ appendChunk → message store (reactive re-render)
 
 Settings changed
   └→ /settings page → zustand store updates → persisted to localStorage
-  └→ next chat request picks up new values (enableReasoning, systemPrompt,
+  └→ next chat request picks up new values (reasoningLevel, systemPrompt,
        baseUrl, modelName)
 ```
 
@@ -122,10 +127,12 @@ messagesByConversation: Record<string, Message[]>
 ### Settings (persisted to localStorage)
 
 ```typescript
+type ReasoningLevel = 'off' | 'low' | 'medium' | 'high' | 'on'
+
 interface SettingsState {
   baseUrl: string            // LM Studio server URL (default: http://localhost:1234)
   modelName: string          // Model identifier (default: qwen/qwen3-4b-2507)
-  enableReasoning: boolean   // Toggle reasoning extraction (default: true)
+  reasoningLevel: ReasoningLevel  // Reasoning effort (default: 'on')
   systemPrompt: string       // System prompt (default: "You are a helpful assistant.")
 }
 ```
@@ -146,10 +153,10 @@ interface SettingsState {
 |---|---|---|---|
 | `prompt` | `string` | — | User message (required) |
 | `conversationId` | `string` (uuid) | — | Existing conversation; omitted → auto-create |
-| `enableReasoning` | `boolean` | `true` | Enable reasoning extraction via `[REASONING]` markers |
+| `reasoningLevel` | `string` | `'on'` | Reasoning effort: `off`, `low`, `medium`, `high`, `on` |
 | `baseUrl` | `string` | — | LM Studio server HTTP URL (overrides default) |
 | `modelName` | `string` | — | Model identifier (overrides default/env) |
-| `systemPrompt` | `string` | — | System prompt prepended to conversation |
+| `systemPrompt` | `string` | — | System prompt sent to LM Studio API |
 
 ### SSE event format (POST /api/chat)
 
@@ -164,22 +171,18 @@ event: done
 data: {"conversationId":"...","messageId":"..."}
 ```
 
-When `enableReasoning` is `true`, the backend injects a reasoning instruction into the system prompt. If the model follows it, its reasoning output (wrapped in `[REASONING]…[/REASONING]`) is emitted as `reasoning` events; the final answer as `content` events. The markers themselves are stripped.
+The backend proxies the LM Studio `POST /api/v1/chat` REST API. When the model emits reasoning content, LM Studio sends `reasoning.delta` SSE events which the backend translates to `reasoning` events. No marker parsing is needed — reasoning is detected natively by the LM Studio server.
+
+If a model does not support the selected `reasoningLevel`, the backend automatically falls back to `'on'`.
 
 ## Settings page
 
 Located at `/settings` (linked from Sidebar). Two-column layout:
 
-- **Model** — Base URL, model name, reasoning toggle
+- **Model** — Base URL, model name, reasoning level selector
 - **System** — System prompt textarea
 
 All values are stored in a zustand store with `persist` middleware (localStorage key `simpleagent-settings`). Changes take effect on the next chat request — no restart needed.
-
-When reasoning is enabled on the backend:
-- A "think step by step" instruction is appended to the system prompt
-- The model is told to wrap reasoning in `[REASONING]` / `[/REASONING]` markers
-- The LM Studio SDK's `reasoningParsing` extracts these and emits separate `reasoning` events
-- Marker fragments (`reasoningStartTag` / `reasoningEndTag`) are discarded
 
 ## Key conventions
 
@@ -187,5 +190,9 @@ When reasoning is enabled on the backend:
 - **Zustand**: selectors used in components to minimise re-renders
 - **Data fetching**: in `useEffect` at the page or widget level, populating entity stores
 - **Streaming**: `appendChunk` appends to the last assistant message (content + reasoning)
+- **Markdown**: message content and reasoning are rendered via `react-markdown` with GFM (tables, lists, checkboxes) and syntax-highlighted code blocks
+- **Reasoning UI**: collapsible section styled like Grok — sparkle icon, "Thinking"/"Reasoned" label, animated chevron, auto-opens during streaming, auto-closes after 1.5s delay
+- **Streaming cursor**: blinking `|` appended to the last assistant message while streaming
+- **Code blocks**: dark background, language label in header, copy-to-clipboard button
 - **Auto-title**: first user message sets conversation title as a slug of the prompt
 - **Inline rename**: double-click conversation in sidebar to edit

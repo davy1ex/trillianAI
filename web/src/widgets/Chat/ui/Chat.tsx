@@ -6,6 +6,7 @@ import { sendChatMessageSSE } from '../../../shared/api/chat'
 import { createConversation, updateConversationTitle } from '../../../shared/api/conversations'
 import { fetchMessages } from '../../../shared/api/messages'
 import { ChatPrompt } from '../../../widgets/ChatPrompt'
+import { Markdown } from '../../../shared/ui/Markdown'
 import type { Message } from '../../../entities/message'
 import styles from './Chat.module.css'
 
@@ -16,27 +17,69 @@ function slugFromPrompt(prompt: string): string {
   return cleaned.slice(0, maxLen).trimEnd() + '…'
 }
 
-function MessageBubble({ message }: { message: Message }) {
-  const [showReasoning, setShowReasoning] = useState(true)
+function ReasoningBlock({ message, isStreaming }: { message: Message; isStreaming: boolean }) {
+  const [isOpen, setIsOpen] = useState(false)
+  const prevStreaming = useRef(isStreaming)
+
+  useEffect(() => {
+    if (isStreaming && !prevStreaming.current) {
+      setIsOpen(true)
+    }
+    if (!isStreaming && prevStreaming.current) {
+      const timer = setTimeout(() => setIsOpen(false), 1500)
+      return () => clearTimeout(timer)
+    }
+    prevStreaming.current = isStreaming
+  }, [isStreaming])
 
   return (
-    <div className={`${styles.message} ${message.role === 'user' ? styles.user : styles.assistant}`}>
-      {message.reasoning && (
-        <div className={styles.reasoning}>
-          <button
-            className={styles.reasoningToggle}
-            onClick={() => setShowReasoning((v) => !v)}
-            type="button"
-          >
-            {showReasoning ? '▼' : '▶'} Reasoning
-          </button>
-          {showReasoning && (
-            <div className={styles.reasoningContent}>{message.reasoning}</div>
-          )}
+    <div className={styles.reasoning}>
+      <button
+        className={styles.reasoningToggle}
+        onClick={() => setIsOpen((v) => !v)}
+        type="button"
+      >
+        <span className={styles.reasoningIcon}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+          </svg>
+        </span>
+        <span className={styles.reasoningLabel}>
+          {isStreaming ? 'Thinking' : 'Reasoned'}
+        </span>
+        <svg
+          className={`${styles.reasoningChevron} ${isOpen ? styles.reasoningChevronOpen : ''}`}
+          width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+        >
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+      {isOpen && (
+        <div className={styles.reasoningContent}>
+          <Markdown>{message.reasoning ?? ''}</Markdown>
         </div>
       )}
+    </div>
+  )
+}
+
+function MessageBubble({ message, isStreaming }: { message: Message; isStreaming: boolean }) {
+  return (
+    <div className={`${styles.message} ${message.role === 'user' ? styles.user : styles.assistant}`}>
+      {message.role === 'assistant' && message.reasoning && (
+        <ReasoningBlock message={message} isStreaming={isStreaming} />
+      )}
       <div className={styles.bubble}>
-        <div className={styles.content}>{message.content}</div>
+        <div className={styles.content}>
+          {message.role === 'assistant' ? (
+            <Markdown>{message.content}</Markdown>
+          ) : (
+            message.content
+          )}
+          {isStreaming && message.role === 'assistant' && (
+            <span className={styles.cursor} />
+          )}
+        </div>
       </div>
     </div>
   )
@@ -152,7 +195,7 @@ export const Chat = () => {
       ) : (
         <div ref={listRef} className={styles.messageList} onScroll={handleScroll}>
           {messages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} />
+            <MessageBubble key={msg.id} message={msg} isStreaming={isStreaming && msg === messages[messages.length - 1]} />
           ))}
         </div>
       )}
