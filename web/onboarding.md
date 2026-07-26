@@ -54,8 +54,8 @@ src/
     message/         # Message type + zustand store
     provider/        # Provider types + model lists
       model/store.ts #   Provider labels, OpenRouter model presets
-    settings/        # Settings store (persisted to localStorage)
-      model/store.ts #   zustand + persist: provider, baseUrl, modelName, reasoningLevel, systemPrompt
+    settings/        # Settings store (SQLite + localStorage fallback)
+      model/store.ts #   zustand + persist + API sync: provider, baseUrl, modelName, reasoningLevel, systemPrompt
   shared/
     api/             # HTTP clients (chat SSE, conversations CRUD, models)
     ui/              # Reusable UI primitives
@@ -71,7 +71,9 @@ Following **Feature-Sliced Design**: `app → pages → widgets → entities →
 ```
 ChatPage mounts
   └→ api/init.ts: fetchConversations()
-      └→ conversation store: setConversations + setActiveConversation
+  │   └→ conversation store: setConversations + setActiveConversation
+  └→ api/init.ts: settingsStore.loadFromApi()
+      └→ GET /api/settings → zustand store (with localStorage fallback)
 
 Sidebar click
   └→ conversation store: setActiveConversation(id)
@@ -85,10 +87,11 @@ User types + sends
          └→ POST /api/chat { prompt, conversationId, reasoningLevel,
               baseUrl, modelName, systemPrompt, provider }
               └→ SSE stream: content / reasoning events
-                  └→ appendChunk → message store (reactive re-render)
+                  └→ appendChunk → backend SQLite + message store (reactive re-render)
 
 Settings changed
-  └→ /settings page → zustand store updates → persisted to localStorage
+  └→ /settings page → zustand store updates → PUT /api/settings
+      └→ backend SQLite (settings table)
   └→ next chat request picks up new values (provider, reasoningLevel,
        systemPrompt, baseUrl, modelName)
 ```
@@ -101,6 +104,7 @@ Settings changed
 interface Conversation {
   id: string
   title: string
+  systemPrompt: string | null
   createdAt: string
   updatedAt: string
 }
@@ -113,6 +117,7 @@ type MessageRole = 'user' | 'assistant'
 
 interface Message {
   id: string
+  conversationId: string
   role: MessageRole
   content: string
   reasoning: string | null   // chain-of-thought from LLM
@@ -120,26 +125,24 @@ interface Message {
 }
 ```
 
-Messages are stored keyed by conversation ID:
+Messages are stored in **SQLite** (`messages` table, FK → conversations with CASCADE delete).
 
-```typescript
-messagesByConversation: Record<string, Message[]>
-```
-
-### Settings (persisted to localStorage)
+### Settings (SQLite + localStorage cache)
 
 ```typescript
 type Provider = 'lmstudio' | 'openrouter'
 type ReasoningLevel = 'off' | 'low' | 'medium' | 'high' | 'on'
 
 interface SettingsState {
-  provider: Provider          // LLM provider (default: 'lmstudio')
+  provider: Provider          // LLM provider (default: 'openrouter')
   baseUrl: string             // LM Studio server URL (default: http://localhost:1234)
-  modelName: string           // Model identifier (default: qwen/qwen3-4b-2507)
+  modelName: string           // Model identifier (default: 'openai/gpt-4o-mini')
   reasoningLevel: ReasoningLevel  // Reasoning effort (default: 'on')
   systemPrompt: string        // System prompt (default: "You are a helpful assistant.")
 }
 ```
+
+Settings are persisted both in **SQLite** (`settings` table on the backend) and **localStorage** (zustand persist, key `simpleagent-settings`). Loaded from backend at startup, saved to backend on every change. localStorage serves as a cache/fallback.
 
 ## API endpoints (backend at localhost:3001)
 
@@ -147,8 +150,14 @@ interface SettingsState {
 |---|---|---|
 | `GET` | `/api/conversations` | List all conversations |
 | `POST` | `/api/conversations` | Create `{ title }` |
+| `GET` | `/api/conversations/:id` | Get single conversation |
 | `PATCH` | `/api/conversations/:id` | Rename `{ title }` |
+| `DELETE` | `/api/conversations/:id` | Delete conversation + cascade messages |
 | `GET` | `/:conversationId/messages` | List messages |
+| `POST` | `/:conversationId/messages` | Add message |
+| `DELETE` | `/messages/:messageId?conversationId=...` | Delete single message |
+| `GET` | `/api/settings` | Get all settings |
+| `PUT` | `/api/settings` | Save settings `{ provider, baseUrl, modelName, reasoningLevel, systemPrompt }` |
 | `GET` | `/api/models?provider=lmstudio\|openrouter` | List available models |
 | `GET` | `/api/models/active?provider=...` | Get active model |
 | `POST` | `/api/chat` | SSE stream — see body schema below |
@@ -185,6 +194,23 @@ The backend supports two LLM providers:
 
 Both providers emit the same SSE event format so the frontend is provider-agnostic.
 
+During streaming, `appendChunk` writes directly to the backend SQLite (`messages` table, UPDATE content/reasoning) via REST API, and the store re-renders reactively.
+
+## Backend storage
+
+SQLite (`better-sqlite3`), файл `backend/data/simpleagent.db`.
+
+- `conversations` — all CRUD via `/api/conversations/*`
+- `messages` — all CRUD via `/:conversationId/messages`, cascading delete with conversation
+- `settings` — key/value, accessed via `/api/settings`
+
+On backend startup:
+1. Tables are created if they don't exist (`CREATE TABLE IF NOT EXISTS`)
+2. Default conversation (`id: 'default'`) is seeded if the table is empty
+3. Default settings are seeded if the settings table is empty
+
+Migration from in-memory: conversations and messages were previously stored in module-level arrays and lost on restart. Now persisted in SQLite with WAL mode for concurrent access.
+
 ## Settings page
 
 Located at `/settings` (linked from Sidebar). Two-column layout:
@@ -195,7 +221,7 @@ Located at `/settings` (linked from Sidebar). Two-column layout:
   - Reasoning level (common to both providers)
 - **System** — System prompt textarea
 
-All values are stored in a zustand store with `persist` middleware (localStorage key `simpleagent-settings`). Changes take effect on the next chat request — no restart needed.
+All values are stored in a zustand store with `persist` middleware (localStorage key `simpleagent-settings`) and synced to the backend via `PUT /api/settings` on every change. Loaded from backend at startup via `GET /api/settings`. localStorage serves as a cache/fallback.
 
 ## Key conventions
 

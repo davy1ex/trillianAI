@@ -23,10 +23,14 @@ import { conversationRoutes } from "./entities/conversation/routes";
 import { messageRoutes } from "./entities/message/routes";
 import { modelRoutes } from "./entities/model/routes";
 import { chatRoutes } from "./chat/routes";
+import { settingsRoutes } from "./entities/settings/routes";
+import { initDatabase } from "./db/schema";
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+initDatabase();
 
 const openapiPath = path.resolve(__dirname, "..", "openapi.yaml");
 const openapiSpec = yaml.load(fs.readFileSync(openapiPath, "utf8")) as Record<string, unknown>;
@@ -39,6 +43,7 @@ app.use("/api/conversations", conversationRoutes);
 app.use("/api", messageRoutes);
 app.use("/api/models", modelRoutes);
 app.use("/api/chat", chatRoutes);
+app.use("/api/settings", settingsRoutes);
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });

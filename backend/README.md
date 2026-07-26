@@ -2,6 +2,20 @@
 
 Express 5 API сервер для SimpleAgent.
 
+## Хранение данных
+
+SQLite через `better-sqlite3`. БД находится в `backend/data/simpleagent.db` (создаётся автоматически). WAL mode.
+
+### Таблицы
+
+- `conversations` — id, title, systemPrompt, createdAt, updatedAt
+- `messages` — id, conversationId, role, content, reasoning, createdAt (FK → conversations, CASCADE)
+- `settings` — key/value для настроек провайдера
+
+### Настройки
+
+`GET/PUT /api/settings` — чтение и сохранение всех настроек (provider, baseUrl, modelName, reasoningLevel, systemPrompt).
+
 ## Изменения
 
 ### env
@@ -27,4 +41,4 @@ TypeScript компилируется в CommonJS (`tsc`, `module: commonjs`). �
 
 ### OpenRouter
 
-Провайдер по умолчанию изменён с `lmstudio` на `openrouter` (в `web/src/entities/settings/model/store.ts`). Читает `OPENROUTER_API_KEY` из `.env`.
+Провайдер по умолчанию изменён с `lmstudio` на `openrouter`. Читает `OPENROUTER_API_KEY` из `.env`.

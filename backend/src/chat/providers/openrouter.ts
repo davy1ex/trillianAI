@@ -81,12 +81,12 @@ export async function handleOpenRouterChat(req: any, res: any): Promise<void> {
       if (!delta) continue
 
       if (delta.content) {
-        messageStore.appendChunk(cid, delta.content, undefined)
+        messageStore.appendChunk(cid, assistantMessage.id, delta.content, undefined)
         res.write(`event: content\ndata: ${JSON.stringify({ content: delta.content })}\n\n`)
       }
 
       if (delta.reasoning) {
-        messageStore.appendChunk(cid, '', delta.reasoning)
+        messageStore.appendChunk(cid, assistantMessage.id, '', delta.reasoning)
         res.write(`event: reasoning\ndata: ${JSON.stringify({ content: delta.reasoning })}\n\n`)
       }
     }

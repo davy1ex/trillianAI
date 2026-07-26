@@ -114,10 +114,10 @@ export async function handleLmStudioChat(req: any, res: any): Promise<void> {
             if (!text) continue
 
             if (currentEvent === 'reasoning.delta') {
-              messageStore.appendChunk(cid, '', text)
+              messageStore.appendChunk(cid, assistantMessage.id, '', text)
               res.write(`event: reasoning\ndata: ${JSON.stringify({ content: text })}\n\n`)
             } else {
-              messageStore.appendChunk(cid, text, undefined)
+              messageStore.appendChunk(cid, assistantMessage.id, text, undefined)
               res.write(`event: content\ndata: ${JSON.stringify({ content: text })}\n\n`)
             }
           } catch {

@@ -1,3 +1,4 @@
+import { getDb } from '../../db/connection'
 import type { Message, MessageRole } from './types'
 
 function createId(): string {
@@ -8,13 +9,23 @@ function timestamp(): string {
   return new Date().toISOString()
 }
 
-const messagesByConversation: Record<string, Message[]> = {
-  'default': [
-  ],
+function rowToMessage(row: Record<string, unknown>): Message {
+  return {
+    id: row.id as string,
+    conversationId: row.conversationId as string,
+    role: row.role as MessageRole,
+    content: row.content as string,
+    reasoning: row.reasoning as string | null,
+    createdAt: row.createdAt as string,
+  }
 }
 
 export function getMessages(conversationId: string): Message[] {
-  return [...(messagesByConversation[conversationId] ?? [])]
+  const db = getDb()
+  const rows = db.prepare(
+    'SELECT * FROM messages WHERE conversationId = ? ORDER BY createdAt ASC'
+  ).all(conversationId) as Record<string, unknown>[]
+  return rows.map(rowToMessage)
 }
 
 export function addMessage(
@@ -23,6 +34,7 @@ export function addMessage(
   content: string,
   reasoning?: string,
 ): Message {
+  const db = getDb()
   const message: Message = {
     id: createId(),
     conversationId,
@@ -31,35 +43,40 @@ export function addMessage(
     reasoning: reasoning ?? null,
     createdAt: timestamp(),
   }
-  if (!messagesByConversation[conversationId]) {
-    messagesByConversation[conversationId] = []
-  }
-  messagesByConversation[conversationId].push(message)
+  db.prepare(
+    'INSERT INTO messages (id, conversationId, role, content, reasoning, createdAt) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(message.id, message.conversationId, message.role, message.content, message.reasoning, message.createdAt)
   return message
 }
 
 export function appendChunk(
   conversationId: string,
+  messageId: string,
   content: string,
   reasoning?: string,
 ): void {
-  const messages = messagesByConversation[conversationId]
-  if (!messages || messages.length === 0) return
+  const db = getDb()
+  const message = db.prepare(
+    'SELECT * FROM messages WHERE id = ? AND conversationId = ?'
+  ).get(messageId, conversationId) as Record<string, unknown> | undefined
 
-  const last = messages[messages.length - 1]
-  if (last.role !== 'assistant') return
+  if (!message) return
+  if (message.role !== 'assistant') return
 
-  last.content += content
-  if (reasoning !== undefined) {
-    last.reasoning = (last.reasoning ?? '') + reasoning
-  }
+  const newContent = (message.content as string) + content
+  const newReasoning = reasoning !== undefined
+    ? ((message.reasoning as string) ?? '') + reasoning
+    : message.reasoning
+
+  db.prepare(
+    'UPDATE messages SET content = ?, reasoning = ? WHERE id = ?'
+  ).run(newContent, newReasoning, messageId)
 }
 
 export function deleteMessage(conversationId: string, messageId: string): boolean {
-  const messages = messagesByConversation[conversationId]
-  if (!messages) return false
-  const idx = messages.findIndex(m => m.id === messageId)
-  if (idx === -1) return false
-  messages.splice(idx, 1)
-  return true
+  const db = getDb()
+  const result = db.prepare(
+    'DELETE FROM messages WHERE id = ? AND conversationId = ?'
+  ).run(messageId, conversationId)
+  return result.changes > 0
 }

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSettingsStore } from '../../entities/settings'
 import { PROVIDER_LABELS, OPENROUTER_DEFAULT_MODELS } from '../../entities/provider/model/store'
@@ -17,6 +18,11 @@ export const SettingsPage = () => {
   const setModelName = useSettingsStore((s) => s.setModelName)
   const setReasoningLevel = useSettingsStore((s) => s.setReasoningLevel)
   const setSystemPrompt = useSettingsStore((s) => s.setSystemPrompt)
+  const saveToApi = useSettingsStore((s) => s.saveToApi)
+
+  useEffect(() => {
+    saveToApi()
+  }, [provider, baseUrl, modelName, reasoningLevel, systemPrompt, saveToApi])
 
   return (
     <div className={styles.page}>
