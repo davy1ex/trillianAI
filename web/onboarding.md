@@ -1,4 +1,4 @@
-# SimpleAgent Web — Onboarding
+# Trillian Web — Onboarding
 
 ## Tech Stack
 
@@ -142,7 +142,7 @@ interface SettingsState {
 }
 ```
 
-Settings are persisted both in **SQLite** (`settings` table on the backend) and **localStorage** (zustand persist, key `simpleagent-settings`). Loaded from backend at startup, saved to backend on every change. localStorage serves as a cache/fallback.
+Settings are persisted both in **SQLite** (`settings` table on the backend) and **localStorage** (zustand persist, key `Trillian-settings`). Loaded from backend at startup, saved to backend on every change. localStorage serves as a cache/fallback.
 
 ## API endpoints (backend at localhost:3001)
 
@@ -198,7 +198,7 @@ During streaming, `appendChunk` writes directly to the backend SQLite (`messages
 
 ## Backend storage
 
-SQLite (`better-sqlite3`), файл `backend/data/simpleagent.db`.
+SQLite (`better-sqlite3`), файл `backend/data/Trillian.db`.
 
 - `conversations` — all CRUD via `/api/conversations/*`
 - `messages` — all CRUD via `/:conversationId/messages`, cascading delete with conversation
@@ -221,7 +221,7 @@ Located at `/settings` (linked from Sidebar). Two-column layout:
   - Reasoning level (common to both providers)
 - **System** — System prompt textarea
 
-All values are stored in a zustand store with `persist` middleware (localStorage key `simpleagent-settings`) and synced to the backend via `PUT /api/settings` on every change. Loaded from backend at startup via `GET /api/settings`. localStorage serves as a cache/fallback.
+All values are stored in a zustand store with `persist` middleware (localStorage key `Trillian-settings`) and synced to the backend via `PUT /api/settings` on every change. Loaded from backend at startup via `GET /api/settings`. localStorage serves as a cache/fallback.
 
 ## Key conventions
 

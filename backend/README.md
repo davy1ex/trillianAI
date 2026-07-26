@@ -1,10 +1,10 @@
 # Backend
 
-Express 5 API сервер для SimpleAgent.
+Express 5 API сервер для Trillian.
 
 ## Хранение данных
 
-SQLite через `better-sqlite3`. БД находится в `backend/data/simpleagent.db` (создаётся автоматически). WAL mode.
+SQLite через `better-sqlite3`. БД находится в `backend/data/Trillian.db` (создаётся автоматически). WAL mode.
 
 ### Таблицы
 

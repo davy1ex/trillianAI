@@ -68,6 +68,6 @@ export const useSettingsStore = create<SettingsState>()(
         }
       },
     }),
-    { name: 'simpleagent-settings' },
+    { name: 'Trillian-settings' },
   ),
 )

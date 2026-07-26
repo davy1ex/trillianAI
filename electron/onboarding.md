@@ -1,9 +1,9 @@
-# SimpleAgent Desktop (Electron)
+# Trillian Desktop (Electron)
 
 ## Структура
 
 ```
-simpleagent/
+Trillian/
 ├── backend/          # Express API (TypeScript → CJS)
 ├── web/              # React SPA (Vite)
 └── electron/         # Electron обёртка
@@ -50,7 +50,7 @@ cd electron && npm run package:mac  # или :linux, :win
 **Структура собранного приложения (macOS .app):**
 
 ```
-SimpleAgent.app/
+Trillian.app/
 └── Contents/
     └── Resources/
         ├── backend/

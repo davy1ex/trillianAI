@@ -1,6 +1,6 @@
 # Web — React SPA
 
-Frontend для SimpleAgent. React 19, Vite 8, TypeScript, Zustand, react-router-dom.
+Frontend для Trillian. React 19, Vite 8, TypeScript, Zustand, react-router-dom.
 
 ## Изменения
 

@@ -45,7 +45,7 @@ export const Sidebar = () => {
 
   return (
     <aside className={styles.sidebar}>
-      <div className={styles.header}>SimpleAgent</div>
+      <div className={styles.header}>Trillian</div>
 
       <button className={styles.newButton} onClick={handleNew} type="button">
         + New Chat

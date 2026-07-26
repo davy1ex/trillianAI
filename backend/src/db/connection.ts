@@ -6,7 +6,7 @@ let db: Database.Database | null = null
 
 export function getDb(): Database.Database {
   if (!db) {
-    const dbPath = process.env.DATABASE_PATH || path.resolve(__dirname, '..', '..', 'data', 'simpleagent.db')
+    const dbPath = process.env.DATABASE_PATH || path.resolve(__dirname, '..', '..', 'data', 'Trillian.db')
     const dir = path.dirname(dbPath)
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true })

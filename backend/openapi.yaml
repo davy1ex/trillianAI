@@ -1,6 +1,6 @@
 openapi: "3.1.0"
 info:
-  title: SimpleAgent Backend API
+  title: Trillian Backend API
   description: |
     Express backend proxying LM Studio REST API (`POST /api/v1/chat`)
     or OpenRouter chat completions via the OpenRouter TypeScript SDK.

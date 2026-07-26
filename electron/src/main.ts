@@ -42,7 +42,7 @@ function spawnBackend(): Promise<void> {
 
     if (!fs.existsSync(envPath)) {
       fs.writeFileSync(envPath, [
-        '# SimpleAgent configuration',
+        '# Trillian configuration',
         '# Get your API key at https://openrouter.ai/',
         'OPENROUTER_API_KEY=',
       ].join('\n') + '\n')

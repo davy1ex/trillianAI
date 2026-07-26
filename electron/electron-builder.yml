@@ -1,5 +1,5 @@
-appId: com.simpleagent.app
-productName: SimpleAgent
+appId: com.Trillian.app
+productName: Trillian
 directories:
   buildResources: resources
   output: release
