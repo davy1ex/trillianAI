@@ -31,8 +31,8 @@
   padding: 10px 16px;
   border-radius: 18px;
   border-bottom-right-radius: 6px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--social-bg);
+  color: black;
   line-height: 1.5;
   font-size: 15px;
 }
