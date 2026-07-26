@@ -1,0 +1,54 @@
+appId: com.simpleagent.app
+productName: SimpleAgent
+directories:
+  buildResources: resources
+  output: release
+
+files:
+  - out/**/*
+
+extraResources:
+  - from: ../backend
+    to: backend
+    filter:
+      - "dist/**/*"
+      - ".env"
+      - "openapi.yaml"
+  - from: ../web/dist
+    to: web
+    filter:
+      - "**/*"
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+    - target: zip
+      arch:
+        - x64
+        - arm64
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+        - arm64
+    - target: deb
+      arch:
+        - x64
+        - arm64
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-win-${arch}.${ext}

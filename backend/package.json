@@ -9,7 +9,9 @@
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "start": "tsx src/index.ts"
+    "start": "tsx src/index.ts",
+    "build": "tsc",
+    "preview": "node dist/index.js"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",

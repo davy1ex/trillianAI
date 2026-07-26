@@ -31,14 +31,14 @@ export async function handleLmStudioChat(req: any, res: any): Promise<void> {
 
     const prevResponseId = responseIds[cid]
 
-    async function callLmStudio(level: string) {
+    async function callLmStudio(level: string | null) {
       const body: Record<string, any> = {
         model: modelKey,
         input: prompt,
         stream: true,
-        reasoning: level,
         store: true,
       }
+      if (level !== null) body.reasoning = level
       if (newSystemPrompt) body.system_prompt = newSystemPrompt
       if (prevResponseId) body.previous_response_id = prevResponseId
 
@@ -56,9 +56,12 @@ export async function handleLmStudioChat(req: any, res: any): Promise<void> {
 
     if (!response.ok) {
       const errText = await response.text().catch(() => 'Unknown error')
-      const isReasoningError = errText.includes('Reasoning setting') && errText.includes('not supported')
+      const isReasoningError = /reasoning/i.test(errText) && /(not supported|does not expose|not available|invalid)/i.test(errText)
       if (isReasoningError && currentLevel !== 'on') {
         response = await callLmStudio('on')
+      }
+      if (!response.ok && isReasoningError) {
+        response = await callLmStudio(null)
       }
       if (!response.ok) {
         const finalErr = await response.text().catch(() => 'Unknown error')

@@ -20,9 +20,9 @@ interface SettingsState {
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
-      provider: 'lmstudio',
+      provider: 'openrouter',
       baseUrl: 'http://localhost:1234',
-      modelName: 'qwen/qwen3-4b-2507',
+      modelName: 'openai/gpt-4o-mini',
       reasoningLevel: 'on',
       systemPrompt: 'You are a helpful assistant.',
 
