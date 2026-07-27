@@ -12,6 +12,7 @@ function slug(url: string, max = 50): string {
 }
 
 function SearchResults({ results, query }: { results: NonNullable<ToolCall['results']>; query: string }) {
+  if (results.length === 0) return null
   const [open, setOpen] = useState(false)
   return (
     <div className={styles.pipelineBlock}>
@@ -37,20 +38,21 @@ function SearchResults({ results, query }: { results: NonNullable<ToolCall['resu
 
 function ScrapingStatus({ status, urls, scrapedPages }: { status: string; urls?: string[]; scrapedPages?: NonNullable<ToolCall['scrapedPages']> }) {
   const [open, setOpen] = useState(false)
-  const isDone = status !== 'scraping'
-  const pages = scrapedPages?.length ?? urls?.length ?? 0
+  const isRunning = status === 'scraping'
+  const isDone = status !== 'scraping' && status !== 'searching'
+  const total = urls?.length ?? 0
+  const done = scrapedPages?.length ?? 0
+
+  if (!isRunning && done === 0 && total === 0) return null
 
   return (
     <div className={styles.pipelineBlock}>
       <button className={styles.pipelineToggle} onClick={() => setOpen(v => !v)} type="button">
-        <span className={styles.pipelineIcon}>{isDone ? '📄' : '📄'}</span>
+        <span className={styles.pipelineIcon}>📄</span>
         <span className={styles.pipelineLabel}>
-          {isDone
-            ? `Read ${scrapedPages?.length ?? 0} of ${urls?.length ?? 0} pages`
-            : `Reading ${urls?.length ?? 0} pages…`
-          }
+          {isRunning ? `Reading ${total} pages…` : `Read ${done} of ${total} pages`}
         </span>
-        {!isDone && <span className={styles.pipelineSpinner} />}
+        {isRunning && <span className={styles.pipelineSpinner} />}
         <span className={`${styles.pipelineChevron} ${open ? styles.pipelineChevronOpen : ''}`}>▸</span>
       </button>
       {open && (
@@ -72,6 +74,18 @@ function ScrapingStatus({ status, urls, scrapedPages }: { status: string; urls?:
 
 function RagStatus({ status, totalChunks, keptChunks, method }: { status: string; totalChunks?: number; keptChunks?: number; method?: string }) {
   const isRunning = status === 'rag' || status === 'scraping'
+
+  if (isRunning && totalChunks) {
+    return (
+      <div className={styles.pipelineBlock}>
+        <div className={styles.pipelineToggle} style={{ cursor: 'default' }}>
+          <span className={styles.pipelineIcon}>🧠</span>
+          <span className={styles.pipelineLabel}>Scoring {totalChunks} chunks…</span>
+          <span className={styles.pipelineSpinner} />
+        </div>
+      </div>
+    )
+  }
 
   if (isRunning) {
     return (
@@ -100,8 +114,7 @@ function RagStatus({ status, totalChunks, keptChunks, method }: { status: string
 }
 
 function InferencingStatus({ status }: { status: string }) {
-  if (status !== 'inferencing' && status !== 'done') return null
-  if (status === 'done') return null
+  if (status !== 'inferencing') return null
 
   return (
     <div className={styles.pipelineBlock}>
@@ -116,9 +129,7 @@ function InferencingStatus({ status }: { status: string }) {
 export function ToolCallBlock({ toolCall }: { toolCall: ToolCall }) {
   return (
     <div className={styles.toolCall}>
-      {toolCall.status !== 'done' && (
-        <SearchResults results={toolCall.results ?? []} query={toolCall.query} />
-      )}
+      <SearchResults results={toolCall.results ?? []} query={toolCall.query} />
       <ScrapingStatus
         status={toolCall.status}
         urls={toolCall.urls}

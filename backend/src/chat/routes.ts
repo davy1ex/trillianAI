@@ -174,6 +174,8 @@ router.post('/', async (req, res) => {
 
     res.write(`event: rag_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query, totalChunks, keptChunks, method })}\n\n`)
   } catch (err: any) {
+    console.log(`[${ts()}] ${elapsed(startTime)} ✗ search pipeline error: ${err.message}`)
+    res.write(`event: searching_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query, total: 0, results: [] })}\n\n`)
     context = `Search results for "${toolCall.query}" could not be retrieved (${err.message}). Answer based on your own knowledge.`
   }
 
