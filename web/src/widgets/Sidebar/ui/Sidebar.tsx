@@ -9,6 +9,7 @@ export const Sidebar = () => {
   const navigate = useNavigate()
   const conversations = useConversationStore((s) => s.conversations)
   const activeConversationId = useConversationStore((s) => s.activeConversationId)
+  const streamingConversationId = useConversationStore((s) => s.streamingConversationId)
   const setActiveConversation = useConversationStore((s) => s.setActiveConversation)
   const addConversation = useConversationStore((s) => s.addConversation)
   const renameConversation = useConversationStore((s) => s.renameConversation)
@@ -68,12 +69,15 @@ export const Sidebar = () => {
               />
             ) : (
               <button
-                className={`${styles.item} ${conv.id === activeConversationId ? styles.itemActive : ''}`}
+                className={`${styles.item} ${conv.id === activeConversationId ? styles.itemActive : ''} ${conv.id === streamingConversationId ? styles.itemStreaming : ''}`}
                 onClick={() => setActiveConversation(conv.id)}
                 onDoubleClick={() => startEdit(conv)}
                 type="button"
               >
-                {conv.title}
+                <span className={styles.itemTitle}>{conv.title}</span>
+                {conv.id === streamingConversationId && (
+                  <span className={styles.streamingDot} />
+                )}
               </button>
             )}
           </div>

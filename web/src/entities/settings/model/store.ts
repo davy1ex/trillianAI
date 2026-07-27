@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { OPENROUTER_DEFAULT_MODELS } from '../../provider/model/store'
 
 export type Provider = 'lmstudio' | 'openrouter'
 type ReasoningLevel = 'off' | 'low' | 'medium' | 'high' | 'on'
@@ -30,21 +31,36 @@ export const useSettingsStore = create<SettingsState>()(
       systemPrompt: 'You are a helpful assistant.',
       loaded: false,
 
-      setProvider: (provider) => set({ provider }),
+      setProvider: (provider) =>
+        set((state) => {
+          const modelName = provider === 'openrouter' && !OPENROUTER_DEFAULT_MODELS.includes(state.modelName)
+            ? OPENROUTER_DEFAULT_MODELS[0]
+            : state.modelName
+          return { provider, modelName }
+        }),
       setBaseUrl: (baseUrl) => set({ baseUrl }),
       setModelName: (modelName) => set({ modelName }),
       setReasoningLevel: (reasoningLevel) => set({ reasoningLevel }),
       setSystemPrompt: (systemPrompt) => set({ systemPrompt }),
 
       loadFromApi: async () => {
+        const { provider, modelName } = get()
+        const fixedModel = provider === 'openrouter' && !OPENROUTER_DEFAULT_MODELS.includes(modelName)
+          ? OPENROUTER_DEFAULT_MODELS[0]
+          : modelName
+        if (fixedModel !== modelName) set({ modelName: fixedModel })
         try {
           const res = await fetch('/api/settings')
           if (res.ok) {
             const data = await res.json()
+            const apiProvider = data.provider ?? 'openrouter'
+            const apiModel = data.modelName ?? 'openai/gpt-4o-mini'
             set({
-              provider: data.provider ?? 'openrouter',
+              provider: apiProvider,
               baseUrl: data.baseUrl ?? 'http://localhost:1234',
-              modelName: data.modelName ?? 'openai/gpt-4o-mini',
+              modelName: apiProvider === 'openrouter' && !OPENROUTER_DEFAULT_MODELS.includes(apiModel)
+                ? OPENROUTER_DEFAULT_MODELS[0]
+                : apiModel,
               reasoningLevel: data.reasoningLevel ?? 'on',
               systemPrompt: data.systemPrompt ?? 'You are a helpful assistant.',
               loaded: true,
