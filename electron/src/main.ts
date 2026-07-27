@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, nativeImage } from 'electron'
 import { spawn, type ChildProcess } from 'child_process'
 import path from 'path'
 import fs from 'fs'
@@ -64,17 +64,21 @@ function spawnBackend(): Promise<void> {
   })
 }
 
-function createWindow() {
-  const iconPath = isDev
+function getIconPath() {
+  return isDev
     ? path.join(__dirname, '..', '..', '..', 'web', 'public', 'icon.png')
     : path.join(process.resourcesPath, 'web', 'icon.png')
+}
+
+function createWindow() {
+  const iconPath = getIconPath()
 
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 800,
     minHeight: 600,
-    icon: iconPath,
+    icon: nativeImage.createFromPath(iconPath),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),
       contextIsolation: true,
@@ -98,6 +102,15 @@ app.whenReady().then(async () => {
     } else {
       await spawnBackend()
     }
+
+    const iconPath = getIconPath()
+    if (fs.existsSync(iconPath)) {
+      const icon = nativeImage.createFromPath(iconPath)
+      if (process.platform === 'darwin' && !icon.isEmpty()) {
+        app.dock.setIcon(icon)
+      }
+    }
+
     createWindow()
   } catch (err) {
     console.error('Failed to start:', err)
