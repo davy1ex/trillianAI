@@ -4,13 +4,16 @@ export type ToolCallStatus = 'searching' | 'scraping' | 'rag' | 'inferencing' | 
 
 export interface PlanTask {
   description: string
-  status: 'pending' | 'completed'
+  status: 'pending' | 'completed' | 'cancelled'
 }
 
 export interface ToolCall {
+  id?: string
   tool: string
   query: string
   status: ToolCallStatus
+  turn?: number
+  maxTurn?: number
   path?: string
   content?: string
   language?: string
@@ -30,7 +33,7 @@ export interface Message {
   role: MessageRole
   content: string
   reasoning: string | null
-  toolCall: ToolCall | null
+  toolCalls: ToolCall[]
   plan: PlanTask[] | null
   createdAt: string
 }

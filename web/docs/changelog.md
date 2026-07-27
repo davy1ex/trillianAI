@@ -57,3 +57,39 @@ SSE соединение не обрывается при уходе со стр
 ## Tool call polling
 
 Добавлен polling `fetchMessages()` каждые 2.5с для сообщений с `toolCall`, у которых нет контента и статус не `'done'` — защита от разрыва SSE посередине пайплайна.
+
+## Message: toolCall → toolCalls (array)
+
+`Message.toolCall: ToolCall | null` заменён на `Message.toolCalls: ToolCall[]`. `setToolCall` в store принимает `Partial<ToolCall>`, добавляет новый элемент по `id` или мержит в существующий/последний. `updateToolCallStatus` обновляет статус всем тулам.
+
+## File content streaming
+
+Добавлен `onFileContent` handler в SSE-парсер и Chat.tsx. Контент `file_write` стримится чанками и аккумулируется в `fileBuffersRef` по ключу `tool:path`. Обновляется toolCall по `id` через `setToolCall({ id, content })`. После `done` буфер очищается.
+
+## Thinking phases
+
+Добавлен `onThinking` handler с `{ phase: 'loading'|'deciding'|'planning' }`. `thinkingPhase` отображается в `MessageBubble` пока нет контента. `onContent` и `onPlan` сбрасывают фазу в `null`.
+
+## Multi-tool per turn
+
+`onToolCall` проверяет `last.toolCalls.every(t => t.status === 'done')` — если все тулы предыдущего turn завершены, создаётся новое assistant сообщение. Иначе тул добавляется в массив существующего сообщения.
+
+## Plan: cancelled status
+
+`updatePlanTask` принимает `'completed' | 'cancelled'`. `plan_update` SSE передаёт `status` из бэкенда. Невыполненные задачи маркируются как `'cancelled'`.
+
+## ToolCallBlock: turn label + streaming
+
+Добавлен `turnLabel` в `FileOperationStatus` — отображает `[turn/maxTurn]`. Добавлен `isStreamingWrite` — контент отображается в реальном времени во время стриминга (без иконки спойлера). После `'done'` контент сворачивается в спойлер.
+
+## SSE: id в tool_call/tool_result/file_content
+
+`tool_call`, `tool_result`, `file_content` и `file_*` события передают `id` тула. `onFileOp` передаёт `id` в store. `setToolCall` по `id` находит и обновляет конкретный элемент в массиве `toolCalls`.
+
+## Store: setMessages нормализация
+
+`setMessages` принимает `Message[]` от бэкенда (где может быть старый `toolCall` поле) и нормализует: если `toolCalls` отсутствует, читает `toolCall` и оборачивает в массив.
+
+## Plan: только для multi-tool или non-search
+
+План больше не генерируется для single `web_search` запросов. Условие: `firstTools.length > 1 || !firstTools.some(t => t.name === 'web_search')`. Для простого поискового запроса план не показывается.

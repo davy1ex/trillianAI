@@ -132,23 +132,31 @@ The following tools are exposed to the LLM via OpenAI-compatible function callin
 
 | Event | Payload | When |
 |---|---|---|
-| `file_written` | `{ tool, path, size, content }` | After successful file write (`content` = first 100 chars preview) |
-| `file_read` | `{ tool, path, content, language }` | After file read |
-| `file_edited` | `{ tool, path, changes }` | After file edit |
-| `file_deleted` | `{ tool, path }` | After file delete |
-| `file_listed` | `{ tool, files: { path, language }[] }` | After file list |
+| `file_content` | `{ id, tool, path, content, done, total, streamed }` | Streaming file content in 20-char chunks (8ms delay). `done: true` marks completion. |
+| `file_written` | `{ id, tool, path, size }` | After successful file write (no `content` — already streamed) |
+| `file_read` | `{ id, tool, path, content, language }` | After file read |
+| `file_edited` | `{ id, tool, path, changes }` | After file edit |
+| `file_deleted` | `{ id, tool, path }` | After file delete |
+| `file_listed` | `{ id, tool, files: { path, language }[] }` | After file list |
 
-The `tool_result` event for sandbox tools also includes the same metadata (`path`, `size`, `content`, `language`, `changes`, `files`) alongside `status: 'inferencing'`.
+All sandbox events now include `id` (tool call id) for frontend matching. The `tool_result` event includes the same metadata (`path`, `size`, `language`, `changes`, `files`) alongside `status: 'done'` — but NOT the full `content`.
 
 ## Tool pipeline integration
 
-When the LLM calls a sandbox tool:
+When the LLM calls sandbox tools within the agent loop:
 
-1. `detectToolCall` returns `{ name, args }` instead of `{ query }`
-2. Pipeline dispatches by tool name:
-   - Sandbox tools → execute FS operation → emit SSE event → stream LLM answer
-   - `web_search` → existing search pipeline
-3. The tool result is passed back to the LLM via the system prompt
+1. `detectToolCall` returns `DetectedTool[]` (all tools from one LLM response)
+2. An assistant message is created with `toolCalls: ToolCall[]` (all tools)
+3. `tool_call` SSE events are emitted for each tool (with `id`, `turn`, `maxTurn`)
+4. Each tool is executed in sequence:
+   - `file_write` → content streamed via `file_content` chunks + `file_written` event
+   - Other sandbox tools → single SSE event with result metadata
+5. After each tool, `updateToolCallMeta` persists the result in the DB
+6. `tool_result` SSE events emitted for all tools
+7. Plan tasks are marked completed (`Math.min(tools.length, remaining)`)
+8. LLM is called again with tool call history to decide next action
+9. Loop continues until no more tools or `MAX_TURNS` (10) reached
+10. Final LLM response is streamed as regular content
 
 ## Security
 

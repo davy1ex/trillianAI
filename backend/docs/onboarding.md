@@ -74,28 +74,39 @@ src/
 POST /api/chat
   │
   ├─ 1. detectToolCall()
-  │      invokes LLM (non-streaming) with web_search tool definition
-  │      returns { query } or null
+  │      invokes LLM (non-streaming) with tool definitions
+  │      returns DetectedTool[] (array of tools) or []
   │
-  ├─ [no tool] → delegate to provider:
-  │      handleLmStudioChat / handleOpenRouterChat
+  ├─ [no tools] → delegate to provider:
   │      → SSE stream: reasoning / content / done
   │
-  └─ [tool detected] → execute pipeline:
-         addMessage(user) + addMessage(assistant, toolCall)
+  └─ [tools detected] → agent loop (max 10 turns):
          setSSEHeaders → SSE stream starts
          │
-         ├─ searchDuckDuckGo(query, 10)
-         │   → searching_done event
+         ├─ for each turn:
+         │   addMessage(assistant, toolCalls: [all tools])
+         │   emit: tool_call (×N, one per tool)
+         │   execute each tool in sequence
+         │   │
+         │   ├─ web_search pipeline:
+         │   │   searchDuckDuckGo → searching_done
+         │   │   scrapeUrls       → scraping_start → scraping_done
+         │   │   formatContext    → rag_start → rag_done
+         │   │
+         │   └─ sandbox tools:
+         │       file_write → file_content (streaming chunks) + file_written
+         │       file_read  → file_read
+         │       file_edit  → file_edited
+         │       file_delete → file_deleted
+         │       file_list  → file_listed
          │
-         ├─ scrapeUrls(top 5 URLs)
-         │   → scraping_start → scraping_done events
+         │   emit: tool_result (×N)
+         │   emit: plan_update (×N, marks completed tasks)
          │
-         ├─ formatContext(query + scraped content)
-         │   → rag_start → rag_done events
+         │   detectToolCall() → next turn or empty → finish
          │
-         └─ stream LLM with context in system prompt
-             → tool_result event → reasoning / content / done
+         └─ stream final LLM response
+             → reasoning / content / done
 ```
 
 ## Entity schemas
@@ -120,9 +131,24 @@ SQL: `conversations` table. Listed by `updatedAt DESC`.
 type MessageRole = 'user' | 'assistant'
 
 interface ToolCall {
-  tool: string       // e.g. 'web_search'
-  query: string      // search query
-  status: string     // 'searching' | 'scraping' | 'rag' | 'inferencing' | 'done'
+  id?: string          // unique per tool_call SSE event
+  tool: string         // 'file_write', 'web_search', etc.
+  query: string
+  status: string       // 'searching' | 'scraping' | 'rag' | 'inferencing' | 'done'
+  turn?: number        // round number in agent loop
+  maxTurn?: number     // MAX_TURNS limit (currently 10)
+  path?: string        // file path for sandbox tools
+  content?: string     // file content (for file_read) or streamed content
+  language?: string
+  size?: number
+  changes?: number
+  files?: { path: string; language: string }[]
+  results?: { title: string; url: string; snippet: string }[]
+  urls?: string[]
+  scrapedPages?: { url: string; title: string; textLength: number }[]
+  totalChunks?: number
+  keptChunks?: number
+  method?: string
 }
 
 interface Message {
@@ -131,12 +157,12 @@ interface Message {
   role: MessageRole
   content: string
   reasoning: string | null
-  toolCall: ToolCall | null
+  toolCalls: ToolCall[]   // array, persisted as JSON array in DB
   createdAt: string
 }
 ```
 
-SQL: `messages` table. `toolCall` is JSON-serialised in the `toolCall` column (TEXT). FK → `conversations(id)` with CASCADE delete.
+SQL: `messages` table. `toolCall` column (TEXT) now stores a JSON **array** of ToolCall objects. Backward compatible: old single-object entries are parsed as `[toolCall]`. FK → `conversations(id)` with CASCADE delete.
 
 ### Settings
 
@@ -197,28 +223,124 @@ All routes mounted under Express 5 at `localhost:3001`.
 
 Each event has an `event:` line followed by one or more `data:` lines. Backend sets SSE headers: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive`, `X-Accel-Buffering: no`.
 
-### Plan / Todo events
+### Thinking events
 
-The plan/todo feature is active only for **tool call paths** (web_search or sandbox tools). For no-tool queries (simple text responses), no plan is shown — the provider streams directly as before.
+Before tool detection, the backend emits `thinking` events for UI status feedback:
 
-**Flow (tool path only):**
+```
+event: thinking
+data: {"phase":"loading"}
 
-1. `detectToolCall()` runs first (no SSE yet — user sees nothing)
-2. If tool detected: `setSSEHeaders`, try LLM-based plan generation with `PLAN_GENERATION_PROMPT`; on failure → `fallbackPlan(toolName, args)` derives steps from the detected tool (e.g. `file_write` → "Write file X / Confirm result", `web_search` → "Search for X / Extract / Rank / Answer")
-3. `event: plan` emitted with the task list
-4. For `web_search`: `plan_update` events mark each pipeline stage (`searching_done`, `scraping_done`, `rag_done`, `tool_result`)
-5. The plan is injected into the final LLM system prompt via `planToContext()` so the model follows its own steps
+event: thinking
+data: {"phase":"deciding"}
+
+event: thinking
+data: {"phase":"planning"}
+```
+
+### Plan events
+
+Emitted after tool detection (before execution):
 
 ```
 event: plan
-data: {"tasks":[{"description":"Search for relevant information","status":"pending"},{"description":"Fetch and extract content","status":"pending"},{"description":"Analyze and rank context","status":"pending"},{"description":"Formulate the final answer","status":"pending"}]}
+data: {"tasks":[{"description":"Create HTML file with game board structure","status":"pending"},{"description":"...","status":"pending"}]}
 
-event: plan_update                                            (web_search only)
+event: plan_update
 data: {"completedTaskIndex":0,"status":"completed"}
 
 event: plan_update
-data: {"completedTaskIndex":1,"status":"completed"}
+data: {"completedTaskIndex":1,"status":"cancelled"}
 ```
+
+Plan is generated via LLM call with `PLAN_GENERATION_PROMPT`; fallback `fallbackPlan(toolName, args)` derives steps. `plan_update` marks tasks as `completed` or `cancelled`. Number of tasks completed per turn = `Math.min(currentTools.length, plan.length - planIndex)`.
+
+### Tool call events
+
+Emitted for each tool in the turn. All share an `id` field for frontend matching:
+
+```
+event: tool_call
+data: {"id":"call_xxx","tool":"file_write","path":"index.html","turn":1,"maxTurn":10,"status":"inferencing"}
+
+event: tool_call
+data: {"id":"call_yyy","tool":"file_write","path":"style.css","turn":1,"maxTurn":10,"status":"inferencing"}
+
+event: tool_call
+data: {"id":"call_zzz","tool":"web_search","query":"...","turn":2,"maxTurn":10,"status":"searching"}
+```
+
+`turn`/`maxTurn` — current round number and max rounds. `status` reflects initial tool state.
+
+### File content streaming
+
+Content of `file_write` is streamed in chunks (20 chars, 8ms delay):
+
+```
+event: file_content
+data: {"id":"call_xxx","tool":"file_write","path":"index.html","content":"<!DOCTYPE html>","done":false,"total":450,"streamed":20}
+
+event: file_content
+data: {"id":"call_xxx","tool":"file_write","path":"index.html","content":"","done":true,"total":450,"streamed":450}
+```
+
+Frontend accumulates chunks by `(tool, path)` key and updates the matching tool call's `content` field.
+
+### Search pipeline events
+
+```
+event: searching_done
+data: {"tool":"web_search","query":"...","total":10,"results":[...]}
+
+event: scraping_start
+data: {"tool":"web_search","query":"...","urls":["https://..."]}
+
+event: scraping_done
+data: {"tool":"web_search","query":"...","pages":3,"results":[...]}
+
+event: rag_start
+data: {"tool":"web_search","query":"..."}
+
+event: rag_done
+data: {"tool":"web_search","query":"...","totalChunks":30,"keptChunks":12,"method":"semantic"}
+```
+
+On pipeline failure, `searching_done` emitted with `total: 0, results: []`.
+
+### Sandbox tool events
+
+```
+event: file_written
+data: {"id":"call_xxx","tool":"file_write","path":"index.ts","size":1234}
+
+event: file_read
+data: {"id":"call_xxx","tool":"file_read","path":"index.ts","content":"...","language":"typescript"}
+
+event: file_edited
+data: {"id":"call_xxx","tool":"file_edit","path":"index.ts","changes":1}
+
+event: file_deleted
+data: {"id":"call_xxx","tool":"file_delete","path":"index.ts"}
+
+event: file_listed
+data: {"id":"call_xxx","tool":"file_list","files":[{"path":"index.ts","language":"typescript"}]}
+```
+
+Note: `file_written` no longer includes `content` (content was already streamed via `file_content` events).
+
+### Tool result events
+
+Emitted after each tool completes execution:
+
+```
+event: tool_result
+data: {"id":"call_xxx","tool":"file_write","path":"index.ts","status":"done"}
+
+event: tool_result
+data: {"id":"call_yyy","tool":"web_search","query":"...","status":"done"}
+```
+
+`tool_result` contains only metadata (`path`, `size`, `language`, `changes`, `files`) — not the full `content`.
 
 ### Basic events
 
@@ -236,55 +358,19 @@ event: error
 data: {"error":"message"}
 ```
 
-### Tool pipeline events
+### Event order (example: 3 file_write tools in 1 turn)
 
 ```
-event: tool_call
-data: {"tool":"web_search","query":"..."}
-
-event: searching_done
-data: {"tool":"web_search","query":"...","total":10,"results":[...]}
-
-event: scraping_start
-data: {"tool":"web_search","query":"...","urls":["https://..."]}
-
-event: scraping_done
-data: {"tool":"web_search","query":"...","pages":3,"results":[...]}
-
-event: rag_start
-data: {"tool":"web_search","query":"..."}
-
-event: rag_done
-data: {"tool":"web_search","query":"...","totalChunks":30,"keptChunks":12,"method":"semantic"}
-
-event: tool_result
-data: {"tool":"web_search","query":"...","status":"inferencing"}
+thinking (loading) → thinking (deciding) → thinking (planning) →
+plan →
+tool_call (×3: html, css, js) →
+file_content (chunks for html) → file_content (done) → file_written →
+file_content (chunks for css) → file_content (done) → file_written →
+file_content (chunks for js) → file_content (done) → file_written →
+tool_result (×3) →
+plan_update (×3) →
+content stream → done
 ```
-
-On pipeline failure, `searching_done` is emitted with `total: 0, results: []` and a fallback system prompt tells the LLM to answer from its own knowledge.
-
-### Sandbox tool events
-
-```
-event: file_written
-data: {"tool":"file_write","path":"index.ts","size":1234,"content":"console.log('hello')…"}
-
-event: file_read
-data: {"tool":"file_read","path":"index.ts","content":"...","language":"typescript"}
-
-event: file_edited
-data: {"tool":"file_edit","path":"index.ts","changes":1}
-
-event: file_deleted
-data: {"tool":"file_delete","path":"index.ts"}
-
-event: file_listed
-data: {"tool":"file_list","files":[{"path":"index.ts","language":"typescript"}]}
-```
-
-Emitted by the sandbox tool pipeline when the LLM calls a file operation tool. The `tool_result` event for sandbox tools also includes the same metadata (`path`, `size`, `content`, `language`, `changes`, `files`) alongside `status: 'inferencing'`.
-
-If a filename in `file_write` has no extension, `.md` is appended automatically.
 
 ## Tool pipeline
 
@@ -437,7 +523,7 @@ messages
   role            TEXT NOT NULL CHECK(role IN ('user','assistant'))
   content         TEXT NOT NULL
   reasoning       TEXT
-  toolCall        TEXT           (JSON-serialised ToolCall)
+  toolCall        TEXT           (JSON-serialised ToolCall[] — array, backward compatible with old single object)
   createdAt       TEXT NOT NULL
 
 settings
@@ -448,9 +534,8 @@ settings
 ### Startup sequence (`src/db/schema.ts`)
 
 1. `CREATE TABLE IF NOT EXISTS` for all tables
-2. `ALTER TABLE messages ADD COLUMN toolCall TEXT` (migration for existing DBs)
-3. Seed default conversation (`id: 'default'`) if table is empty
-4. Seed default settings if table is empty
+2. Seed default conversation (`id: 'default'`) if table is empty
+3. Seed default settings if table is empty
 
 ### Embedding model warmup
 
@@ -467,7 +552,7 @@ Pre-loads `Xenova/all-MiniLM-L6-v2` into HuggingFace cache so the first RAG call
 - **Express 5**: async error handling with `try/catch` in route handlers, `Promise<void>` return type
 - **SQLite**: prepared statements, no ORM, row mapping functions (`rowToConversation`, `rowToMessage`)
 - **SSE**: `setSSEHeaders(res)` sets `Content-Type: text/event-stream` and related headers; `sendError(res, error)` handles both pre/post headers-sent states
-- **Tool definitions**: `WEB_SEARCH_TOOL` constant with JSON Schema for function calling (OpenAI-compatible)
+- **Tool definitions**: `TOOL_DEFINITIONS` array with JSON Schema for function calling (OpenAI-compatible)
 - **Logging**: `console.log` with timestamps and elapsed time for observability (`[HH:MM:SS] +XXXXms`)
 - **Providers**: both expose a `handleXxxChat` (entry point) and `streamXxxChat` (reusable streaming core) function; `streamOpenRouterChat` is called from `chat/routes.ts` after the tool pipeline
 - **Tools are stateless**: no database dependency, no caching (except HuggingFace model cache)

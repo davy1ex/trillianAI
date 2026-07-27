@@ -10,12 +10,13 @@ function timestamp(): string {
 }
 
 function rowToMessage(row: Record<string, unknown>): Message {
-  let toolCall: ToolCall | null = null
+  let toolCalls: ToolCall[] = []
   if (row.toolCall && typeof row.toolCall === 'string') {
     try {
-      toolCall = JSON.parse(row.toolCall) as ToolCall
+      const parsed = JSON.parse(row.toolCall)
+      toolCalls = Array.isArray(parsed) ? parsed : (parsed ? [parsed] : [])
     } catch {
-      toolCall = null
+      toolCalls = []
     }
   }
 
@@ -25,7 +26,7 @@ function rowToMessage(row: Record<string, unknown>): Message {
     role: row.role as MessageRole,
     content: row.content as string,
     reasoning: row.reasoning as string | null,
-    toolCall,
+    toolCalls,
     createdAt: row.createdAt as string,
   }
 }
@@ -43,7 +44,7 @@ export function addMessage(
   role: MessageRole,
   content: string,
   reasoning?: string,
-  toolCall?: ToolCall | null,
+  toolCalls?: ToolCall[],
 ): Message {
   const db = getDb()
   const message: Message = {
@@ -52,14 +53,14 @@ export function addMessage(
     role,
     content,
     reasoning: reasoning ?? null,
-    toolCall: toolCall ?? null,
+    toolCalls: toolCalls ?? [],
     createdAt: timestamp(),
   }
   db.prepare(
     'INSERT INTO messages (id, conversationId, role, content, reasoning, toolCall, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)'
   ).run(
     message.id, message.conversationId, message.role, message.content,
-    message.reasoning, message.toolCall ? JSON.stringify(message.toolCall) : null,
+    message.reasoning, message.toolCalls.length > 0 ? JSON.stringify(message.toolCalls) : null,
     message.createdAt,
   )
   return message
@@ -89,14 +90,14 @@ export function appendChunk(
   ).run(newContent, newReasoning, messageId)
 }
 
-export function setToolCall(conversationId: string, messageId: string, toolCall: ToolCall): void {
+export function setToolCalls(conversationId: string, messageId: string, toolCalls: ToolCall[]): void {
   const db = getDb()
   db.prepare(
     'UPDATE messages SET toolCall = ? WHERE id = ? AND conversationId = ?'
-  ).run(JSON.stringify(toolCall), messageId, conversationId)
+  ).run(JSON.stringify(toolCalls), messageId, conversationId)
 }
 
-export function updateToolCallStatus(conversationId: string, messageId: string, status: string, extra?: Record<string, unknown>): void {
+export function updateToolCallStatus(conversationId: string, messageId: string, status: string, toolIndex?: number): void {
   const db = getDb()
   const message = db.prepare(
     'SELECT * FROM messages WHERE id = ? AND conversationId = ?'
@@ -105,13 +106,40 @@ export function updateToolCallStatus(conversationId: string, messageId: string, 
   if (!message) return
   if (message.role !== 'assistant') return
 
-  const toolCall: any = message.toolCall ? JSON.parse(message.toolCall as string) : {}
-  toolCall.status = status
-  if (extra) {
-    Object.assign(toolCall, extra)
+  let toolCalls: any[] = []
+  try {
+    const parsed = JSON.parse(message.toolCall as string)
+    toolCalls = Array.isArray(parsed) ? parsed : (parsed ? [parsed] : [])
+  } catch { /* empty */ }
+
+  if (toolIndex !== undefined && toolIndex >= 0 && toolIndex < toolCalls.length) {
+    toolCalls[toolIndex] = { ...toolCalls[toolIndex], status }
+  } else {
+    toolCalls = toolCalls.map((t: any) => ({ ...t, status }))
   }
 
-  db.prepare('UPDATE messages SET toolCall = ? WHERE id = ?').run(JSON.stringify(toolCall), messageId)
+  db.prepare('UPDATE messages SET toolCall = ? WHERE id = ?').run(JSON.stringify(toolCalls), messageId)
+}
+
+export function updateToolCallMeta(conversationId: string, messageId: string, toolIndex: number, meta: Record<string, unknown>): void {
+  const db = getDb()
+  const message = db.prepare(
+    'SELECT * FROM messages WHERE id = ? AND conversationId = ?'
+  ).get(messageId, conversationId) as Record<string, unknown> | undefined
+
+  if (!message) return
+  if (message.role !== 'assistant') return
+
+  let toolCalls: any[] = []
+  try {
+    const parsed = JSON.parse(message.toolCall as string)
+    toolCalls = Array.isArray(parsed) ? parsed : (parsed ? [parsed] : [])
+  } catch { /* empty */ }
+
+  if (toolIndex >= 0 && toolIndex < toolCalls.length) {
+    toolCalls[toolIndex] = { ...toolCalls[toolIndex], ...meta }
+    db.prepare('UPDATE messages SET toolCall = ? WHERE id = ?').run(JSON.stringify(toolCalls), messageId)
+  }
 }
 
 export function deleteMessage(conversationId: string, messageId: string): boolean {

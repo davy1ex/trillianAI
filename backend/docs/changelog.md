@@ -35,3 +35,32 @@ TypeScript компилируется в CommonJS (`tsc`, `module: commonjs`). �
 ## Abort streaming
 
 Добавлена проверка `res.destroyed` в циклах стриминга обоих провайдеров. При отключении клиента (Stop) loop прерывается, LLM API запрос освобождается.
+
+## Plan: conditional generation
+
+План генерируется только если `firstTools.length > 1 || !firstTools.some(t => t.name === 'web_search')`. Для single `web_search` запроса план не создаётся — пайплайн идёт сразу в выполнение без plan/plan_update событий.
+
+## Message: toolCall → toolCalls (array)
+
+`Message.toolCall: ToolCall | null` заменён на `Message.toolCalls: ToolCall[]`. В БД та же колонка `toolCall TEXT`, но теперь хранит JSON-массив. Обратная совместимость: при чтении одиночный объект оборачивается в массив.
+
+## Agent loop
+
+Вместо одношагового выполнения одного тула — цикл `while (turnCount < MAX_TURNS)`. За один turn выполняются все тулы, возвращённые `detectToolCall`. После выполнения LLM вызывается снова для следующего решения. Plan маркирует `Math.min(currentTools.length, plan.length - planIndex)` задач за turn.
+
+## Multi-tool detection
+
+`detectToolCall` возвращает `DetectedTool[]` (массив) вместо `DetectedTool | null`. Все тулы из одного LLM-ответа выполняются последовательно в одном turn.
+
+## SSE: id, turn, file_content
+
+- `tool_call`, `tool_result`, `file_content` содержат `id` тула для матчинга на фронтенде
+- `tool_call` содержит `turn`/`maxTurn` — номер раунда и лимит
+- Добавлено `event: file_content` — стриминг контента файла чанками по 20 символов с задержкой 8ms
+- Добавлено `event: thinking` — фазы `loading`/`deciding`/`planning`
+- `plan_update` использует `status` из SSE (может быть `completed` или `cancelled`)
+- `tool_result` больше не содержит `content` файла (только метаданные: `path`, `size`)
+
+## Backend store: updateToolCallMeta
+
+Добавлена `updateToolCallMeta(conversationId, messageId, toolIndex, meta)` — обновляет метаданные конкретного тула в массиве toolCalls по индексу. Используется после каждого `executeTool` для сохранения результата (путь, размер, язык и т.д.) в сообщении.

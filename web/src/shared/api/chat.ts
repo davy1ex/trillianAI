@@ -8,6 +8,7 @@ export interface DonePayload {
 export interface ChatEventHandlers {
   onContent: (content: string) => void
   onReasoning: (content: string) => void
+  onThinking: (data: { phase: string }) => void
   onPlan: (data: { tasks: { description: string; status: string }[] }) => void
   onPlanUpdate: (data: { completedTaskIndex: number; status: string }) => void
   onToolCall: (toolCall: ToolCall) => void
@@ -17,7 +18,8 @@ export interface ChatEventHandlers {
   onRagStart: (data: { chunks: number }) => void
   onRagDone: (data: { totalChunks: number; keptChunks: number; method: string }) => void
   onToolResult: (toolCall: ToolCall) => void
-  onFileOp: (data: { tool: string; path?: string; size?: number; content?: string; language?: string; changes?: number; files?: { path: string; language: string }[] }) => void
+  onFileOp: (data: { id?: string; tool: string; path?: string; size?: number; content?: string; language?: string; changes?: number; files?: { path: string; language: string }[] }) => void
+  onFileContent: (data: { id?: string; tool: string; path: string; content: string; done: boolean; total: number; streamed: number }) => void
   onDone: (payload: DonePayload) => void
   onError: (error: string) => void
 }
@@ -79,12 +81,14 @@ export function sendChatMessageSSE(
               handlers.onContent(parsed.content)
             } else if (currentEvent === 'reasoning') {
               handlers.onReasoning(parsed.content)
+            } else if (currentEvent === 'thinking') {
+              handlers.onThinking(parsed)
             } else if (currentEvent === 'plan') {
               handlers.onPlan({ tasks: parsed.tasks ?? [] })
             } else if (currentEvent === 'plan_update') {
               handlers.onPlanUpdate({ completedTaskIndex: parsed.completedTaskIndex, status: parsed.status })
             } else if (currentEvent === 'tool_call') {
-              handlers.onToolCall({ tool: parsed.tool, query: parsed.query, status: 'searching' })
+              handlers.onToolCall({ id: parsed.id, tool: parsed.tool, query: parsed.query, turn: parsed.turn, maxTurn: parsed.maxTurn, status: parsed.status })
             } else if (currentEvent === 'searching_done') {
               handlers.onSearchingDone({ results: parsed.results ?? [] })
             } else if (currentEvent === 'scraping_start') {
@@ -96,9 +100,11 @@ export function sendChatMessageSSE(
             } else if (currentEvent === 'rag_done') {
               handlers.onRagDone({ totalChunks: parsed.totalChunks ?? 0, keptChunks: parsed.keptChunks ?? 0, method: parsed.method ?? '' })
             } else if (currentEvent === 'tool_result') {
-              handlers.onToolResult({ tool: parsed.tool, query: parsed.query, ...(parsed.path ? { path: parsed.path, size: parsed.size, content: parsed.content, language: parsed.language, changes: parsed.changes, files: parsed.files } : {}), status: parsed.status ?? 'inferencing' })
+              handlers.onToolResult({ id: parsed.id, tool: parsed.tool, query: parsed.query, ...(parsed.path ? { path: parsed.path, size: parsed.size, language: parsed.language, changes: parsed.changes, files: parsed.files } : {}), status: parsed.status ?? 'inferencing' })
+            } else if (currentEvent === 'file_content') {
+              handlers.onFileContent(parsed)
             } else if (currentEvent === 'file_written' || currentEvent === 'file_read' || currentEvent === 'file_edited' || currentEvent === 'file_deleted' || currentEvent === 'file_listed') {
-              handlers.onFileOp({ tool: parsed.tool, path: parsed.path, size: parsed.size, content: parsed.content, language: parsed.language, changes: parsed.changes, files: parsed.files })
+              handlers.onFileOp({ id: parsed.id, tool: parsed.tool, path: parsed.path, size: parsed.size, content: parsed.content, language: parsed.language, changes: parsed.changes, files: parsed.files })
             } else if (currentEvent === 'done') {
               handlers.onDone(parsed as DonePayload)
             } else if (currentEvent === 'error') {

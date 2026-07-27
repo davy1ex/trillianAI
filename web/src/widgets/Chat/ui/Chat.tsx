@@ -65,12 +65,12 @@ function ReasoningBlock({ message, isStreaming }: { message: Message; isStreamin
   )
 }
 
-function MessageBubble({ message, isStreaming }: { message: Message; isStreaming: boolean }) {
+function MessageBubble({ message, isStreaming, thinkingPhase }: { message: Message; isStreaming: boolean; thinkingPhase: string | null }) {
   return (
     <div className={`${styles.message} ${message.role === 'user' ? styles.user : styles.assistant}`}>
-      {message.role === 'assistant' && message.toolCall && (
-        <ToolCallBlock toolCall={message.toolCall} />
-      )}
+      {message.role === 'assistant' && (message.toolCalls ?? []).map(tc => (
+        <ToolCallBlock key={tc.id || `${tc.tool}-${tc.path}`} toolCall={tc} />
+      ))}
       {message.role === 'assistant' && message.reasoning && (
         <ReasoningBlock message={message} isStreaming={isStreaming} />
       )}
@@ -80,9 +80,12 @@ function MessageBubble({ message, isStreaming }: { message: Message; isStreaming
       <div className={styles.bubble}>
         <div className={styles.content}>
           {message.role === 'assistant' ? (
-            <Markdown>{message.content}</Markdown>
+            message.content ? <Markdown>{message.content}</Markdown> : null
           ) : (
             message.content
+          )}
+          {isStreaming && message.role === 'assistant' && !message.content && thinkingPhase && (
+            <span className={styles.thinkingStatus}>{PHASE_LABELS[thinkingPhase] || `⏳ ${thinkingPhase}...`}</span>
           )}
           {isStreaming && message.role === 'assistant' && (
             <span className={styles.cursor} />
@@ -93,12 +96,20 @@ function MessageBubble({ message, isStreaming }: { message: Message; isStreaming
   )
 }
 
+const PHASE_LABELS: Record<string, string> = {
+  loading: '⏳ Загружаем...',
+  deciding: '🤔 Анализируем запрос...',
+  planning: '📋 Составляем план...',
+}
+
 export const Chat = () => {
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
+  const [thinkingPhase, setThinkingPhase] = useState<string | null>(null)
   const abortRef = useRef<(() => void) | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const autoScrollRef = useRef(true)
+  const fileBuffersRef = useRef<Record<string, string>>({})
 
   const conversations = useConversationStore((s) => s.conversations)
   const activeConversationId = useConversationStore((s) => s.activeConversationId)
@@ -143,9 +154,9 @@ export const Chat = () => {
     if (isStreaming) return
     if (messages.length === 0) return
     const last = messages[messages.length - 1]
-    if (last.role !== 'assistant' || !last.toolCall) return
+    if (last.role !== 'assistant' || !last.toolCalls || last.toolCalls.length === 0) return
     if (last.content.length > 0) return
-    if (last.toolCall.status === 'done') return
+    if (last.toolCalls.every(t => t.status === 'done')) return
     const interval = setInterval(refreshMessages, 2500)
     return () => clearInterval(interval)
   }, [isStreaming, messages, refreshMessages])
@@ -201,38 +212,61 @@ export const Chat = () => {
         text,
         cid,
         {
-          onContent: (content) => appendChunk(cid, content),
-          onPlan: (data) => setPlan(cid, data.tasks.map(t => ({ description: t.description, status: t.status as 'pending' | 'completed' }))),
-          onPlanUpdate: (data) => updatePlanTask(cid, data.completedTaskIndex, 'completed'),
+          onContent: (content) => { setThinkingPhase(null); appendChunk(cid, content) },
+          onThinking: (data) => setThinkingPhase(data.phase),
+          onPlan: (data) => { setThinkingPhase(null); setPlan(cid, data.tasks.map(t => ({ description: t.description, status: t.status as 'pending' | 'completed' | 'cancelled' }))) },
+          onPlanUpdate: (data) => updatePlanTask(cid, data.completedTaskIndex, data.status as 'completed' | 'cancelled'),
           onReasoning: (reasoning) => appendChunk(cid, '', reasoning),
-          onToolCall: (toolCall) => setToolCall(cid, toolCall),
+          onToolCall: (toolCall) => {
+            const msgs = useMessageStore.getState().messagesByConversation[cid]
+            const last = msgs?.[msgs.length - 1]
+            if (last?.toolCalls.length > 0 && last.toolCalls.every(t => t.status === 'done')) {
+              addMessage(cid, 'assistant', '')
+            }
+            setToolCall(cid, toolCall)
+          },
           onToolResult: (toolCall) => {
             const msgs = useMessageStore.getState().messagesByConversation[cid]
             const last = msgs?.[msgs.length - 1]
-            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, ...toolCall, status: toolCall.status })
-            else updateToolCallStatus(cid, toolCall.status)
+            if (last?.toolCalls.length > 0) {
+              setToolCall(cid, toolCall)
+            } else {
+              updateToolCallStatus(cid, toolCall.status)
+            }
           },
           onFileOp: (data) => {
             const msgs = useMessageStore.getState().messagesByConversation[cid]
             const last = msgs?.[msgs.length - 1]
-            if (last?.toolCall) {
-              setToolCall(cid, { ...last.toolCall, ...data, status: 'done' })
+            if (last?.toolCalls.length > 0) {
+              setToolCall(cid, { ...data, status: 'done' })
+            }
+          },
+          onFileContent: (data) => {
+            const key = `${data.tool}:${data.path}`
+            fileBuffersRef.current[key] = (fileBuffersRef.current[key] ?? '') + data.content
+            const msgs = useMessageStore.getState().messagesByConversation[cid]
+            const last = msgs?.[msgs.length - 1]
+            if (last?.toolCalls.length > 0) {
+              setToolCall(cid, { id: data.id, content: fileBuffersRef.current[key], status: 'inferencing' })
+            }
+            if (data.done) {
+              delete fileBuffersRef.current[key]
             }
           },
           onSearchingDone: (data) => {
             const msgs = useMessageStore.getState().messagesByConversation[cid]
             const last = msgs?.[msgs.length - 1]
-            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, results: data.results })
+            if (last?.toolCalls.length > 0) setToolCall(cid, { results: data.results, status: 'scraping' })
           },
           onScrapingStart: (data) => {
             const msgs = useMessageStore.getState().messagesByConversation[cid]
             const last = msgs?.[msgs.length - 1]
-            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, status: 'scraping', urls: data.urls })
+            if (last?.toolCalls.length > 0) setToolCall(cid, { status: 'scraping', urls: data.urls })
           },
           onScrapingDone: (data) => {
             const msgs = useMessageStore.getState().messagesByConversation[cid]
             const last = msgs?.[msgs.length - 1]
-            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, status: 'rag', scrapedPages: data.results })
+            if (last?.toolCalls.length > 0) setToolCall(cid, { status: 'rag', scrapedPages: data.results })
           },
           onRagStart: (_data) => {
             updateToolCallStatus(cid, 'rag')
@@ -240,17 +274,17 @@ export const Chat = () => {
           onRagDone: (data) => {
             const msgs = useMessageStore.getState().messagesByConversation[cid]
             const last = msgs?.[msgs.length - 1]
-            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, status: 'inferencing', totalChunks: data.totalChunks, keptChunks: data.keptChunks, method: data.method })
+            if (last?.toolCalls.length > 0) setToolCall(cid, { status: 'inferencing', totalChunks: data.totalChunks, keptChunks: data.keptChunks, method: data.method })
           },
           onDone: () => {
+            setThinkingPhase(null)
             setIsStreaming(false)
             setStreamingConversation(null)
-            updateToolCallStatus(cid, 'done')
           },
           onError: () => {
+            setThinkingPhase(null)
             setIsStreaming(false)
             setStreamingConversation(null)
-            updateToolCallStatus(cid, 'done')
           },
         },
         reasoningLevel,
@@ -278,7 +312,7 @@ export const Chat = () => {
       ) : (
         <div ref={listRef} className={styles.messageList} onScroll={handleScroll}>
           {messages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} isStreaming={isStreaming && msg === messages[messages.length - 1]} />
+            <MessageBubble key={msg.id} message={msg} isStreaming={isStreaming && msg === messages[messages.length - 1]} thinkingPhase={isStreaming && msg === messages[messages.length - 1] ? thinkingPhase : null} />
           ))}
         </div>
       )}

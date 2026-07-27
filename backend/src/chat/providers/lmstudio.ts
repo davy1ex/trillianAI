@@ -27,7 +27,7 @@ export async function handleLmStudioChat(req: any, res: any): Promise<void> {
       conversationStore.updateConversationSystemPrompt(cid, systemPrompt)
     }
 
-    setSSEHeaders(res)
+    if (!res.headersSent) setSSEHeaders(res)
     await streamLmStudioChat(res, prompt, cid, assistantMessage.id, newSystemPrompt, baseUrl, modelName, reasoningLevel, true, startTime)
   } catch (error: any) {
     sendError(res, error)

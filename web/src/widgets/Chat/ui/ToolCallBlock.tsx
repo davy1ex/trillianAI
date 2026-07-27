@@ -129,6 +129,7 @@ function InferencingStatus({ status }: { status: string }) {
 function FileOperationStatus({ toolCall }: { toolCall: ToolCall }) {
   if (!toolCall.path && !toolCall.files) return null
   const [open, setOpen] = useState(false)
+  const turnLabel = toolCall.turn && toolCall.maxTurn ? ` [${toolCall.turn}/${toolCall.maxTurn}]` : ''
 
   const label = toolCall.tool === 'file_write' ? '📝'
     : toolCall.tool === 'file_read' ? '📖'
@@ -149,7 +150,7 @@ function FileOperationStatus({ toolCall }: { toolCall: ToolCall }) {
       <div className={styles.fileOpBlock}>
         <button className={styles.pipelineToggle} onClick={() => setOpen(v => !v)} type="button">
           <span className={styles.pipelineIcon}>{label}</span>
-          <span className={styles.pipelineLabel}>{toolCall.files.length} files in sandbox</span>
+          <span className={styles.pipelineLabel}>{toolCall.files.length} files in sandbox{turnLabel}</span>
           <span className={`${styles.pipelineChevron} ${open ? styles.pipelineChevronOpen : ''}`}>▸</span>
         </button>
         {open && (
@@ -164,18 +165,19 @@ function FileOperationStatus({ toolCall }: { toolCall: ToolCall }) {
   }
 
   const details = toolCall.size ? `${toolCall.size} B` : toolCall.changes ? `${toolCall.changes} change` : ''
-  const canExpand = !!toolCall.content
+  const hasContent = !!toolCall.content
+  const isStreamingWrite = toolCall.tool === 'file_write' && hasContent && toolCall.status !== 'done'
 
   return (
     <div className={styles.fileOpBlock}>
       <button className={styles.pipelineToggle} onClick={() => setOpen(v => !v)} type="button">
         <span className={styles.pipelineIcon}>{label}</span>
-        <span className={styles.pipelineLabel}>{action} {toolCall.path}{details ? ` (${details})` : ''}</span>
-        {canExpand && (
+        <span className={styles.pipelineLabel}>{action} {toolCall.path}{details ? ` (${details})` : ''}{turnLabel}{isStreamingWrite ? ' ✍️' : ''}</span>
+        {hasContent && !isStreamingWrite && (
           <span className={`${styles.pipelineChevron} ${open ? styles.pipelineChevronOpen : ''}`}>▸</span>
         )}
       </button>
-      {open && canExpand && (
+      {(isStreamingWrite || (open && hasContent)) && (
         <pre className={styles.fileOpPreview}><code>{toolCall.content}</code></pre>
       )}
     </div>

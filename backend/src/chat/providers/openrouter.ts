@@ -65,7 +65,7 @@ export async function handleOpenRouterChat(req: any, res: any): Promise<void> {
       conversationStore.updateConversationSystemPrompt(cid, systemPrompt)
     }
 
-    setSSEHeaders(res)
+    if (!res.headersSent) setSSEHeaders(res)
     await streamOpenRouterChat(res, messages as any, cid, assistantMessage.id, modelKey, reasoningLevel, startTime)
   } catch (error: any) {
     sendError(res, error)

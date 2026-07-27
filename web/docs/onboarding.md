@@ -109,24 +109,30 @@ User types + sends (Chat.tsx:175 handleSend)
   └→ sendChatMessageSSE(prompt, cid, handlers, ...)
       └→ POST /api/chat { prompt, conversationId, reasoningLevel, ... }
           └→ SSE stream → ReadableStream parser (chat.ts:48-103)
+              ├→ onThinking → setThinkingPhase(phase)
               ├→ onContent → appendChunk(cid, content)
               ├→ onReasoning → appendChunk(cid, '', reasoning)
-              ├→ onToolCall → setToolCall(cid, toolCall)
+              ├→ onPlan → setPlan(cid, tasks)
+              ├→ onPlanUpdate → updatePlanTask(cid, index, status)
+              ├→ onToolCall (×N per turn) → setToolCall(cid, toolCall)
+              ├→ onFileContent (chunks) → accumulate in fileBuffersRef → setToolCall(id, content)
               ├→ onSearchingDone → setToolCall with results[]
               ├→ onScrapingStart → setToolCall with urls[]
               ├→ onScrapingDone → setToolCall with scrapedPages[]
               ├→ onRagStart → updateToolCallStatus('rag')
               ├→ onRagDone → updateToolCallStatus + totalChunks/keptChunks/method
-              ├→ onToolResult → updateToolCallStatus('inferencing')
-              ├→ onDone → setIsStreaming(false), setStreamingConversation(null), status='done'
-              └→ onError → setIsStreaming(false), setStreamingConversation(null), status='done'
-  └→ AppendChunk → message store (reactive re-render via React)
+              ├→ onFileOp → setToolCall(id, metadata, status:'done')
+              ├→ onToolResult → setToolCall(id, status:'done')
+              ├→ onDone → setIsStreaming(false), setStreamingConversation(null)
+              └→ onError → setIsStreaming(false), setStreamingConversation(null)
+  └→ toolCalls[] растёт с каждым tool_call SSE, сообщение содержит массив тулов
+  └→ Plan обновляется: plan_update со статусом 'completed' или 'cancelled'
 
 Auto-title (Chat.tsx:188)
   └→ if conversation.title === 'Новый чат', slug first prompt → PATCH /api/conversations/:id
 
 Tool call polling (Chat.tsx:136-145)
-  └→ if last message has toolCall but no content and not 'done' → poll fetchMessages() every 2.5s
+  └→ if last message has toolCalls but no content and not all done → poll fetchMessages() every 2.5s
       (covers cases where SSE disconnects mid-pipeline)
 
 Settings page
@@ -155,11 +161,14 @@ type MessageRole = 'user' | 'assistant'
 type ToolCallStatus = 'searching' | 'scraping' | 'rag' | 'inferencing' | 'done'
 
 interface ToolCall {
+  id?: string                      // unique per tool_call SSE event
   tool: string
   query: string
   status: ToolCallStatus
+  turn?: number                    // round number in agent loop
+  maxTurn?: number                 // MAX_TURNS limit (currently 10)
   path?: string                    // sandbox: file name
-  content?: string                 // sandbox: content preview (100 chars)
+  content?: string                 // sandbox: streamed file content (full)
   language?: string                // sandbox: detected language
   size?: number                    // sandbox: file size in bytes
   changes?: number                 // sandbox: edit count
@@ -177,12 +186,13 @@ interface Message {
   role: MessageRole
   content: string
   reasoning: string | null
-  toolCall: ToolCall | null
+  toolCalls: ToolCall[]            // array of tool calls, grows per tool_call SSE event
+  plan: PlanTask[] | null          // plan tasks with status
   createdAt: string
 }
 ```
 
-Store (`entities/message/model/store.ts`): zustand, keyed by `conversationId → Message[]`. Actions: `setMessages`, `addMessage` (auto UUID + timestamp), `appendChunk` (concatenates to last assistant message content/reasoning), `setToolCall`, `updateToolCallStatus`.
+Store (`entities/message/model/store.ts`): zustand, keyed by `conversationId → Message[]`. Actions: `setMessages` (нормализует старый `toolCall` → `toolCalls`), `addMessage` (auto UUID + timestamp, `toolCalls: []`), `appendChunk` (concatenates to last assistant message content/reasoning), `setToolCall` (принимает `Partial<ToolCall>`, добавляет/обновляет по `id` в массиве), `updateToolCallStatus` (обновляет статус всем тулам), `setPlan`, `updatePlanTask` (c `'completed'`/`'cancelled'`).
 
 ### Settings (`entities/settings/model/store.ts:8`)
 
@@ -246,14 +256,18 @@ The `sendChatMessageSSE` function POSTs JSON to `/api/chat`, reads the response 
 interface ChatEventHandlers {
   onContent: (content: string) => void
   onReasoning: (content: string) => void
-  onToolCall: (toolCall: ToolCall) => void
+  onThinking: (data: { phase: string }) => void       // 'loading' | 'deciding' | 'planning'
+  onPlan: (data: { tasks: [...] }) => void
+  onPlanUpdate: (data: { completedTaskIndex: number; status: string }) => void
+  onToolCall: (toolCall: ToolCall) => void            // includes id, turn, maxTurn
+  onFileContent: (data: { id, tool, path, content, done, total, streamed }) => void
   onSearchingDone: (data: { results: [...] }) => void
   onScrapingStart: (data: { urls: string[] }) => void
   onScrapingDone: (data: { pages: number; results: [...] }) => void
   onRagStart: (data: { chunks: number }) => void
   onRagDone: (data: { totalChunks: number; keptChunks: number; method: string }) => void
-  onToolResult: (toolCall: ToolCall) => void
-  onFileOp: (data: { tool, path?, size?, content?, language?, changes?, files? }) => void
+  onToolResult: (toolCall: ToolCall) => void          // includes id, status: 'done'
+  onFileOp: (data: { id?, tool, path?, size?, content?, language?, changes?, files? }) => void
   onDone: (payload: DonePayload) => void
   onError: (error: string) => void
 }
@@ -264,54 +278,67 @@ Returns an abort function (`() => controller.abort()`).
 ### SSE event types
 
 | Event | Payload | Handler |
-|---|---|---|---|
-| `plan` | `{ tasks: [{ description: string, status: 'pending' }] }` | `onPlan` → store plan on the last assistant message. Emitted twice: first with `Analyzing your request...` (immediate), then with the real tasks after tool detection |
-| `plan_update` | `{ completedTaskIndex: number, status: 'completed' }` | `onPlanUpdate` → mark task index as `[x]` completed (web_search stages only) |
-| `content` | `{ content: string }` | `onContent` → `appendChunk(cid, content)` |
-| `reasoning` | `{ content: string }` | `onReasoning` → `appendChunk(cid, '', reasoning)` |
-| `tool_call` | `{ tool, query }` | `onToolCall` → `setToolCall(cid, { tool, query, status:'searching' })` |
-| `searching_done` | `{ total, results: [...] }` | `onSearchingDone` → `setToolCall(cid, { ...tc, results })` |
-| `scraping_start` | `{ urls: [...] }` | `onScrapingStart` → `setToolCall(cid, { ...tc, status:'scraping', urls })` |
-| `scraping_done` | `{ pages, results: [...] }` | `onScrapingDone` → `setToolCall(cid, { ...tc, status:'rag', scrapedPages })` |
-| `rag_start` | `{ chunks }` | `onRagStart` → `updateToolCallStatus(cid, 'rag')` |
-| `rag_done` | `{ totalChunks, keptChunks, method }` | `onRagDone` → `setToolCall(cid, { ...tc, status:'inferencing', totalChunks, keptChunks, method })` |
-| `tool_result` | `{ status, path?, size?, content?, ... }` | `onToolResult` → merge в toolCall + `updateToolCallStatus` |
-| `file_written` | `{ tool, path, size, content }` | `onFileOp` → `setToolCall(cid, { ...tc, path, size, content, status:'done' })` |
-| `file_read` | `{ tool, path, content, language }` | `onFileOp` → `setToolCall(cid, { ...tc, path, content, language, status:'done' })` |
-| `file_edited` | `{ tool, path, changes }` | `onFileOp` → `setToolCall(cid, { ...tc, path, changes, status:'done' })` |
-| `file_deleted` | `{ tool, path }` | `onFileOp` → `setToolCall(cid, { ...tc, path, status:'done' })` |
-| `file_listed` | `{ tool, files }` | `onFileOp` → `setToolCall(cid, { ...tc, files, status:'done' })` |
-| `done` | `{ conversationId, messageId }` | `onDone` → `setIsStreaming(false)`, `setStreamingConversation(null)`, `status='done'` |
-| `error` | `{ error }` | `onError` → `setIsStreaming(false)`, `setStreamingConversation(null)`, `status='done'` |
+|---|---|---|---|---|
+| `thinking` | `{ phase: 'loading'\|'deciding'\|'planning' }` | `onThinking` → set UI status text before tool detection |
+| `plan` | `{ tasks: [{ description, status }] }` | `onPlan` → store plan on the last assistant message. Генерируется только для multi-tool (≥2) или non-search задач. Для single `web_search` плана нет. |
+| `plan_update` | `{ completedTaskIndex, status: 'completed'\|'cancelled' }` | `onPlanUpdate` → mark task as done or cancelled |
+| `content` | `{ content }` | `onContent` → `appendChunk(cid, content)` |
+| `reasoning` | `{ content }` | `onReasoning` → `appendChunk(cid, '', reasoning)` |
+| `tool_call` | `{ id, tool, turn, maxTurn, status, path?, query? }` | `onToolCall` → `setToolCall(cid, toolCall)` — добавляет новый тул в `toolCalls[]` |
+| `file_content` | `{ id, tool, path, content, done, total, streamed }` | `onFileContent` → аккумулирует чанки в `fileBuffersRef`, обновляет toolCall по id |
+| `searching_done` | `{ total, results }` | `onSearchingDone` → мержит `results` в последний toolCall |
+| `scraping_start` | `{ urls }` | `onScrapingStart` → мержит `urls`, статус `'scraping'` |
+| `scraping_done` | `{ pages, results }` | `onScrapingDone` → мержит `scrapedPages`, статус `'rag'` |
+| `rag_start` | `{ chunks }` | `onRagStart` → `updateToolCallStatus('rag')` |
+| `rag_done` | `{ totalChunks, keptChunks, method }` | `onRagDone` → мержит в toolCall |
+| `file_written` | `{ id, tool, path, size }` | `onFileOp` → мержит `{id, path, size, status:'done'}` (без `content`) |
+| `file_read` | `{ id, tool, path, content, language }` | `onFileOp` → мержит `{id, path, content, language, status:'done'}` |
+| `file_edited` | `{ id, tool, path, changes }` | `onFileOp` → мержит `{id, path, changes, status:'done'}` |
+| `file_deleted` | `{ id, tool, path }` | `onFileOp` → мержит `{id, path, status:'done'}` |
+| `file_listed` | `{ id, tool, files }` | `onFileOp` → мержит `{id, files, status:'done'}` |
+| `tool_result` | `{ id, tool, status, path?, size?, ... }` | `onToolResult` → `setToolCall(id, status:'done')` |
+| `done` | `{ conversationId, messageId }` | `onDone` → `setIsStreaming(false)`, `setStreamingConversation(null)` |
+| `error` | `{ error }` | `onError` → `setIsStreaming(false)`, `setStreamingConversation(null)` |
+
+**Ключевые изменения:**
+- `tool_call`/`tool_result`/`file_content`/`file_*` содержат `id` для точного матчинга в массиве `toolCalls`
+- `file_content` стримит контент чанками; `file_written` больше не содержит `content`
+- `plan_update` поддерживает `status: 'cancelled'` для невыполненных задач
+- `onDone`/`onError` больше не вызывают `updateToolCallStatus` — статус приходит через `tool_result`
 
 ## Tool pipeline
 
-The LLM can call two categories of tools, detected server-side by `detectToolCall`. The pipeline dispatches by tool name.
+The LLM can call tools, detected server-side by `detectToolCall` (возвращает массив `DetectedTool[]`). Все тулы одного ответа выполняются за один turn в agent loop.
+
+### Agent loop (multi-turn, multi-tool)
+
+```
+[detectToolCall] → tool_call (×N) → execute each → tool_result (×N) → plan_update (×N) → [detectToolCall next]
+```
+
+- `detectToolCall` возвращает массив тулов (не один)
+- Каждый turn: все тулы выполняются последовательно, каждый получает отдельный `tool_call`/`tool_result`
+- Помечается `Math.min(tools.length, remaining)` задач плана
+- Цикл до `MAX_TURNS` (10) или пока тулов нет
+- После завершения цикла — финальный стрим LLM
 
 ### Web search pipeline (`web_search`)
 
 ```
-tool_call → SEARCH → scraping_start / scraping_done → rag_start / rag_done → tool_result → INFERENCE
+thinking → tool_call → searching_done → scraping_start → scraping_done → rag_start → rag_done → tool_result → plan_update
 ```
-
-1. DuckDuckGo text search → `searching_done` event
-2. Top 5 URLs fetched + Readability extraction → `scraping_start` / `scraping_done`
-3. Content chunked, embedded, scored (semantic + TF-IDF) → `rag_start` / `rag_done`
-4. Context injected into system prompt → LLM streams final answer
-
-On pipeline failure, `searching_done` with `total: 0` is emitted; LLM answers from own knowledge.
 
 ### Sandbox pipeline (`file_write`, `file_read`, `file_edit`, `file_delete`, `file_list`)
 
 ```
-tool_call → FS operation → file_* event → tool_result → INFERENCE
+thinking → tool_call → file_content (chunks) → file_written → tool_result → plan_update
 ```
 
-1. `detectToolCall` returns `{ name, args }` — dispatched by tool name
-2. FS operation executes against `~/.trillian/sessions/<conversation_id>/artifacts/`
-3. Sandbox SSE event emitted (`file_written` / `file_read` / `file_edited` / `file_deleted` / `file_listed`)
-4. `tool_result` event includes operation metadata (`path`, `size`, `content` preview, etc.)
-5. LLM streams a response acknowledging the result
+1. `detectToolCall` возвращает все детектеднутые тулы
+2. Для `file_write`: контент стримится чанками по 20 символов через `file_content` события
+3. Каждый тул получает `tool_call` с `id`, `turn`, `maxTurn`
+4. После выполнения — `tool_result` с тем же `id` и `status:'done'`
+5. Результаты тулов сохраняются в БД через `updateToolCallMeta`
 
 ## Streaming state management (`Chat.tsx:94`)
 
@@ -326,8 +353,10 @@ tool_call → FS operation → file_* event → tool_result → INFERENCE
 1. `addMessage(cid, 'user', text)` + `addMessage(cid, 'assistant', '')`
 2. `setIsStreaming(true)` + `setStreamingConversation(cid)`
 3. Call `sendChatMessageSSE(...)` → store abort function in `abortRef`
-4. On each SSE event, update message store (reactive re-render)
-5. On `onDone` / `onError`: `setIsStreaming(false)`, `setStreamingConversation(null)`, `updateToolCallStatus('done')`
+4. На каждом SSE событии: `onThinking` → `setThinkingPhase`, `onToolCall` → добавляет тул в `toolCalls[]`, `onFileContent` → аккумулирует контент в `fileBuffersRef` и обновляет toolCall по `id`
+5. `onToolCall` проверяет: если все предыдущие тулы `'done'` → создаёт новое assistant сообщение (новый turn)
+6. `onToolResult` обновляет конкретный тул по `id`
+7. On `onDone` / `onError`: `setIsStreaming(false)`, `setStreamingConversation(null)` (без `updateToolCallStatus` — статус уже пришёл через tool_result)
 
 ### Stop streaming — ChatPrompt Stop button
 
@@ -341,7 +370,7 @@ On mount, checks `useConversationStore.getState().streamingConversationId` — i
 
 ### Tool call polling (`Chat.tsx:136`)
 
-When the last message has a `toolCall` but no `content` and status is not `'done'`, a `setInterval` polls `fetchMessages()` every 2.5s. Covers edge cases where SSE disconnects mid-pipeline (e.g. user navigates away and back).
+When the last message has `toolCalls` but no `content` and not all are `'done'`, a `setInterval` polls `fetchMessages()` every 2.5s. Covers edge cases where SSE disconnects mid-pipeline (e.g. user navigates away and back). При нормализации `setMessages` конвертирует старый `toolCall` → `toolCalls`.
 
 ## Key components
 
@@ -356,13 +385,13 @@ Core component, 274 lines. Contains inline `MessageBubble` and `ReasoningBlock` 
 
 ### ToolCallBlock (`widgets/Chat/ui/ToolCallBlock.tsx`)
 
-Renders the tool pipeline as collapsible sections:
+Renders each tool call from `message.toolCalls[]` as a separate block:
 
 - **SearchResults** — list of clickable links (title + snippet), opens in new tab
 - **ScrapingStatus** — spinner + list of scraped URLs with text length
 - **RagStatus** — chunk scoring details (totalChunks, keptChunks, method)
 - **InferencingStatus** — final generation spinner
-- **FileOperationStatus** — sandbox file ops with accent left border, collapsible spoiler, shows file name + size + content preview (first 100 chars)
+- **FileOperationStatus** — sandbox file ops с accent border, collapsible spoiler, показывает имя файла + размер. Во время стриминга контент отображается в реальном времени (каждый чанк `file_content` обновляет `toolCall.content`), после `'done'` контент сворачивается в спойлер. Номер раунда `[turn/maxTurn]` отображается в лейбле (например `Written index.html [1/10]`).
 
 ### ChatPrompt (`widgets/ChatPrompt/ui/ChatPrompt.tsx`)
 
@@ -392,6 +421,10 @@ All values auto-save on change via `useEffect` → `saveToApi()` (PUT `/api/sett
 - **Data fetching**: `useEffect` at page/widget level, populating entity stores
 - **Streaming**: `appendChunk` appends to last assistant message (content + reasoning)
 - **SSE parser**: line-based, buffers partial lines, dispatches by `event:` type
+- **Multiple tool calls**: `message.toolCalls` — массив, каждый `tool_call` SSE добавляет/обновляет элемент по `id`
+- **File content streaming**: `fileBuffersRef` аккумулирует чанки, `setToolCall({ id, content })` обновляет контент конкретного тула
+- **Thinking phases**: `onThinking` устанавливает `thinkingPhase`, отображается в UI пока нет контента
+- **Plan**: `plan_update` принимает `status` из SSE (`completed`/`cancelled`), синхронизирован с числом выполненных тулов
 - **Markdown**: `react-markdown` + GFM (tables, lists, checkboxes) + syntax-highlighted code (highlight.js)
 - **Abort pattern**: `sendChatMessageSSE` returns `() => void` cleanup function; stored in `useRef`
 - **HashRouter**: used instead of BrowserRouter for Electron `file://` compatibility (`app/main.tsx:12`)

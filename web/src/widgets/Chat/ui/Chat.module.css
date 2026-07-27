@@ -60,6 +60,12 @@
   animation: blink 0.8s step-end infinite;
 }
 
+.thinkingStatus {
+  font-size: 14px;
+  color: var(--text);
+  opacity: 0.6;
+}
+
 @keyframes blink {
   50% {
     opacity: 0;

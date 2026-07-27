@@ -14,20 +14,25 @@ interface MessageState {
   setMessages: (conversationId: string, messages: Message[]) => void
   addMessage: (conversationId: string, role: MessageRole, content: string, reasoning?: string) => Message
   appendChunk: (conversationId: string, content: string, reasoning?: string) => void
-  setToolCall: (conversationId: string, toolCall: ToolCall) => void
+  setToolCall: (conversationId: string, toolCall: Partial<ToolCall>) => void
   updateToolCallStatus: (conversationId: string, status: ToolCallStatus) => void
   setPlan: (conversationId: string, tasks: PlanTask[]) => void
-  updatePlanTask: (conversationId: string, taskIndex: number, status: 'completed') => void
+  updatePlanTask: (conversationId: string, taskIndex: number, status: 'completed' | 'cancelled') => void
 }
 
 export const useMessageStore = create<MessageState>((set) => ({
   messagesByConversation: {},
 
   setMessages: (conversationId, messages) => {
+    const raw = messages as any[]
+    const normalized = raw.map(m => ({
+      ...m,
+      toolCalls: m.toolCalls ?? (m.toolCall ? [m.toolCall] : []),
+    }))
     set((state) => ({
       messagesByConversation: {
         ...state.messagesByConversation,
-        [conversationId]: messages,
+        [conversationId]: normalized,
       },
     }))
   },
@@ -38,7 +43,7 @@ export const useMessageStore = create<MessageState>((set) => ({
       role,
       content,
       reasoning: reasoning ?? null,
-      toolCall: null,
+      toolCalls: [],
       plan: null,
       createdAt: timestamp(),
     }
@@ -81,14 +86,44 @@ export const useMessageStore = create<MessageState>((set) => ({
     })
   },
 
-  setToolCall: (conversationId, toolCall) => {
+  setToolCall: (conversationId, toolCall: Partial<ToolCall>) => {
     set((state) => {
       const messages = state.messagesByConversation[conversationId]
       if (!messages || messages.length === 0) return state
 
       const updated = [...messages]
       const last = updated[updated.length - 1]
-      updated[updated.length - 1] = { ...last, toolCall }
+      const toolCalls = last.toolCalls ?? []
+
+      if (toolCall.id) {
+        if (toolCalls.some(t => t.id === toolCall.id)) {
+          // Has id & found → merge into existing
+          updated[updated.length - 1] = {
+            ...last,
+            toolCalls: toolCalls.map(t => t.id === toolCall.id ? { ...t, ...toolCall } : t),
+          }
+        } else {
+          // Has id but not found → append new tool call
+          const newToolCall: ToolCall = { tool: '', query: '', status: 'inferencing', ...toolCall }
+          updated[updated.length - 1] = {
+            ...last,
+            toolCalls: [...toolCalls, newToolCall],
+          }
+        }
+      } else if (toolCalls.length > 0) {
+        // No id → merge metadata into last tool call (e.g. searching_done, scraping_start)
+        const lastIdx = toolCalls.length - 1
+        const merged = [...toolCalls]
+        merged[lastIdx] = { ...merged[lastIdx], ...toolCall }
+        updated[updated.length - 1] = { ...last, toolCalls: merged }
+      } else {
+        // No existing tool calls at all → append
+        const newToolCall: ToolCall = { tool: '', query: '', status: 'inferencing', ...toolCall }
+        updated[updated.length - 1] = {
+          ...last,
+          toolCalls: [newToolCall],
+        }
+      }
 
       return {
         messagesByConversation: {
@@ -106,11 +141,12 @@ export const useMessageStore = create<MessageState>((set) => ({
 
       const updated = [...messages]
       const last = updated[updated.length - 1]
-      if (!last.toolCall) return state
+      const toolCalls = last.toolCalls ?? []
+      if (toolCalls.length === 0) return state
 
       updated[updated.length - 1] = {
         ...last,
-        toolCall: { ...last.toolCall, status },
+        toolCalls: toolCalls.map(t => ({ ...t, status })),
       }
 
       return {
