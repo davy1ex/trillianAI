@@ -25,6 +25,7 @@ import { modelRoutes } from "./entities/model/routes";
 import { chatRoutes } from "./chat/routes";
 import { settingsRoutes } from "./entities/settings/routes";
 import { toolRoutes } from "./tools/routes";
+import { sandboxRoutes } from "./sandbox/routes";
 import { initDatabase } from "./db/schema";
 
 const app = express();
@@ -46,6 +47,7 @@ app.use("/api/models", modelRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/tools", toolRoutes);
+app.use("/api/sandbox", sandboxRoutes);
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });

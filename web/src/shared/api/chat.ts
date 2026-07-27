@@ -15,6 +15,7 @@ export interface ChatEventHandlers {
   onRagStart: (data: { chunks: number }) => void
   onRagDone: (data: { totalChunks: number; keptChunks: number; method: string }) => void
   onToolResult: (toolCall: ToolCall) => void
+  onFileOp: (data: { tool: string; path?: string; size?: number; content?: string; language?: string; changes?: number; files?: { path: string; language: string }[] }) => void
   onDone: (payload: DonePayload) => void
   onError: (error: string) => void
 }
@@ -89,7 +90,9 @@ export function sendChatMessageSSE(
             } else if (currentEvent === 'rag_done') {
               handlers.onRagDone({ totalChunks: parsed.totalChunks ?? 0, keptChunks: parsed.keptChunks ?? 0, method: parsed.method ?? '' })
             } else if (currentEvent === 'tool_result') {
-              handlers.onToolResult({ tool: parsed.tool, query: parsed.query, status: parsed.status ?? 'inferencing' })
+              handlers.onToolResult({ tool: parsed.tool, query: parsed.query, ...(parsed.path ? { path: parsed.path, size: parsed.size, content: parsed.content, language: parsed.language, changes: parsed.changes, files: parsed.files } : {}), status: parsed.status ?? 'inferencing' })
+            } else if (currentEvent === 'file_written' || currentEvent === 'file_read' || currentEvent === 'file_edited' || currentEvent === 'file_deleted' || currentEvent === 'file_listed') {
+              handlers.onFileOp({ tool: parsed.tool, path: parsed.path, size: parsed.size, content: parsed.content, language: parsed.language, changes: parsed.changes, files: parsed.files })
             } else if (currentEvent === 'done') {
               handlers.onDone(parsed as DonePayload)
             } else if (currentEvent === 'error') {

@@ -198,7 +198,19 @@ export const Chat = () => {
           onContent: (content) => appendChunk(cid, content),
           onReasoning: (reasoning) => appendChunk(cid, '', reasoning),
           onToolCall: (toolCall) => setToolCall(cid, toolCall),
-          onToolResult: (toolCall) => updateToolCallStatus(cid, toolCall.status),
+          onToolResult: (toolCall) => {
+            const msgs = useMessageStore.getState().messagesByConversation[cid]
+            const last = msgs?.[msgs.length - 1]
+            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, ...toolCall, status: toolCall.status })
+            else updateToolCallStatus(cid, toolCall.status)
+          },
+          onFileOp: (data) => {
+            const msgs = useMessageStore.getState().messagesByConversation[cid]
+            const last = msgs?.[msgs.length - 1]
+            if (last?.toolCall) {
+              setToolCall(cid, { ...last.toolCall, ...data, status: 'done' })
+            }
+          },
           onSearchingDone: (data) => {
             const msgs = useMessageStore.getState().messagesByConversation[cid]
             const last = msgs?.[msgs.length - 1]

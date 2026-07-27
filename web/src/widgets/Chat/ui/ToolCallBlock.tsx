@@ -126,7 +126,73 @@ function InferencingStatus({ status }: { status: string }) {
   )
 }
 
+function FileOperationStatus({ toolCall }: { toolCall: ToolCall }) {
+  if (!toolCall.path && !toolCall.files) return null
+  const [open, setOpen] = useState(false)
+
+  const label = toolCall.tool === 'file_write' ? '📝'
+    : toolCall.tool === 'file_read' ? '📖'
+    : toolCall.tool === 'file_edit' ? '✏️'
+    : toolCall.tool === 'file_delete' ? '🗑️'
+    : toolCall.tool === 'file_list' ? '📂'
+    : '📄'
+
+  const action = toolCall.tool === 'file_write' ? 'Written'
+    : toolCall.tool === 'file_read' ? 'Read'
+    : toolCall.tool === 'file_edit' ? 'Edited'
+    : toolCall.tool === 'file_delete' ? 'Deleted'
+    : toolCall.tool === 'file_list' ? 'Listed'
+    : ''
+
+  if (toolCall.files) {
+    return (
+      <div className={styles.fileOpBlock}>
+        <button className={styles.pipelineToggle} onClick={() => setOpen(v => !v)} type="button">
+          <span className={styles.pipelineIcon}>{label}</span>
+          <span className={styles.pipelineLabel}>{toolCall.files.length} files in sandbox</span>
+          <span className={`${styles.pipelineChevron} ${open ? styles.pipelineChevronOpen : ''}`}>▸</span>
+        </button>
+        {open && (
+          <div className={styles.pipelineContent}>
+            {toolCall.files.map((f, i) => (
+              <div key={i} className={styles.fileOpPreview}><code>{f.path}</code> <span style={{ opacity: 0.5, fontSize: '11px' }}>({f.language})</span></div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const details = toolCall.size ? `${toolCall.size} B` : toolCall.changes ? `${toolCall.changes} change` : ''
+  const canExpand = !!toolCall.content
+
+  return (
+    <div className={styles.fileOpBlock}>
+      <button className={styles.pipelineToggle} onClick={() => setOpen(v => !v)} type="button">
+        <span className={styles.pipelineIcon}>{label}</span>
+        <span className={styles.pipelineLabel}>{action} {toolCall.path}{details ? ` (${details})` : ''}</span>
+        {canExpand && (
+          <span className={`${styles.pipelineChevron} ${open ? styles.pipelineChevronOpen : ''}`}>▸</span>
+        )}
+      </button>
+      {open && canExpand && (
+        <pre className={styles.fileOpPreview}><code>{toolCall.content}</code></pre>
+      )}
+    </div>
+  )
+}
+
 export function ToolCallBlock({ toolCall }: { toolCall: ToolCall }) {
+  const isFileOp = ['file_write', 'file_read', 'file_edit', 'file_delete', 'file_list'].includes(toolCall.tool)
+
+  if (isFileOp) {
+    return (
+      <div className={styles.toolCall}>
+        <FileOperationStatus toolCall={toolCall} />
+      </div>
+    )
+  }
+
   return (
     <div className={styles.toolCall}>
       <SearchResults results={toolCall.results ?? []} query={toolCall.query} />

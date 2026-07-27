@@ -6,6 +6,12 @@ export interface ToolCall {
   tool: string
   query: string
   status: ToolCallStatus
+  path?: string
+  content?: string
+  language?: string
+  size?: number
+  changes?: number
+  files?: { path: string; language: string }[]
   results?: { title: string; url: string; snippet: string }[]
   urls?: string[]
   scrapedPages?: { url: string; title: string; textLength: number }[]

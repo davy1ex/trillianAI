@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import * as store from './store'
+import { destroySession } from '../../sandbox/manager'
 
 const router = Router()
 
@@ -41,6 +42,7 @@ router.delete('/:id', (req, res) => {
   if (!deleted) {
     return res.status(404).json({ error: 'Conversation not found' })
   }
+  destroySession(req.params.id)
   res.status(204).end()
 })
 

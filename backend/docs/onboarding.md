@@ -51,8 +51,11 @@ src/
     settings/
       store.ts          # getSettings + saveSettings (key/value in SQLite)
       routes.ts         # GET/PUT /api/settings
+  sandbox/
+    manager.ts          # FS operations on ~/.trillian/sessions/<id>/artifacts/
+    routes.ts           # REST routes for /api/sandbox/:conversationId/artifacts
   chat/
-    routes.ts           # POST /api/chat — SSE streaming + tool pipeline
+    routes.ts           # POST /api/chat — SSE streaming + tool pipeline (web_search + sandbox tools)
     providers/
       lmstudio.ts       # LM Studio provider (stream + non-stream)
       openrouter.ts     # OpenRouter provider (stream + non-stream)
@@ -156,6 +159,11 @@ All routes mounted under Express 5 at `localhost:3001`.
 | `GET` | `/api/health` | `src/index.ts:50` | Health check |
 | `GET` | `/api-docs` | Swagger UI | OpenAPI docs from `openapi.yaml` |
 | `GET` | `/api/openapi.yaml` | `src/index.ts:39` | Raw OpenAPI spec |
+| `GET` | `/api/sandbox/:conversationId/artifacts` | sandbox/routes | List artifact files |
+| `GET` | `/api/sandbox/:conversationId/artifacts/*path` | sandbox/routes | Read artifact file |
+| `PUT` | `/api/sandbox/:conversationId/artifacts/*path` | sandbox/routes | Write artifact file (no extension → `.md`) |
+| `PATCH` | `/api/sandbox/:conversationId/artifacts/*path` | sandbox/routes | Edit artifact file |
+| `DELETE` | `/api/sandbox/:conversationId/artifacts/*path` | sandbox/routes | Delete artifact file |
 | `GET` | `/api/conversations` | conversations/routes | List all conversations |
 | `POST` | `/api/conversations` | conversations/routes | Create `{ title }` |
 | `GET` | `/api/conversations/:id` | conversations/routes | Get single |
@@ -231,6 +239,29 @@ data: {"tool":"web_search","query":"...","status":"inferencing"}
 ```
 
 On pipeline failure, `searching_done` is emitted with `total: 0, results: []` and a fallback system prompt tells the LLM to answer from its own knowledge.
+
+### Sandbox tool events
+
+```
+event: file_written
+data: {"tool":"file_write","path":"index.ts","size":1234,"content":"console.log('hello')…"}
+
+event: file_read
+data: {"tool":"file_read","path":"index.ts","content":"...","language":"typescript"}
+
+event: file_edited
+data: {"tool":"file_edit","path":"index.ts","changes":1}
+
+event: file_deleted
+data: {"tool":"file_delete","path":"index.ts"}
+
+event: file_listed
+data: {"tool":"file_list","files":[{"path":"index.ts","language":"typescript"}]}
+```
+
+Emitted by the sandbox tool pipeline when the LLM calls a file operation tool. The `tool_result` event for sandbox tools also includes the same metadata (`path`, `size`, `content`, `language`, `changes`, `files`) alongside `status: 'inferencing'`.
+
+If a filename in `file_write` has no extension, `.md` is appended automatically.
 
 ## Tool pipeline
 
@@ -312,6 +343,12 @@ POST /api/tools/rag
 
 First request takes ~5-10s (model download to HuggingFace cache). Subsequent: 100-500ms.
 
+### 4. Sandbox tools (`file_write`, `file_read`, `file_edit`, `file_delete`, `file_list`)
+
+Handled in the same `POST /api/chat` pipeline. When `detectToolCall` returns a sandbox tool name, the pipeline dispatches to the sandbox module instead of the search pipeline. The operation executes against `~/.trillian/sessions/<conversation_id>/artifacts/`, emits a sandbox SSE event, and the LLM streams a response acknowledging the result.
+
+**Note:** `file_write` automatically appends `.md` to filenames without an extension. The `tool_result` SSE event includes file metadata (`path`, `size`, `content` preview, etc.).
+
 ### Full pipeline (curl example)
 
 ```bash
@@ -350,6 +387,12 @@ curl -s -X POST http://localhost:3001/api/tools/rag \
 ### Abort streaming
 
 Both providers check `res.destroyed` in each iteration of their streaming loop. When the client disconnects (Stop button in UI), the loop breaks and the LLM API call is released.
+
+## Sandbox storage
+
+Each conversation has a filesystem sandbox at `~/.trillian/sessions/<conversation_id>/artifacts/`. The LLM agent can create, read, edit, delete, and list text files in this directory via function-calling tools (`file_write`, `file_read`, `file_edit`, `file_delete`, `file_list`). Files are flat (no subdirectories) and text-only. Session directory is cleaned up when the conversation is deleted.
+
+See [Sandbox docs](sandbox.md) for detailed architecture.
 
 ## Backend storage
 

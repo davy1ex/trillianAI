@@ -158,6 +158,12 @@ interface ToolCall {
   tool: string
   query: string
   status: ToolCallStatus
+  path?: string                    // sandbox: file name
+  content?: string                 // sandbox: content preview (100 chars)
+  language?: string                // sandbox: detected language
+  size?: number                    // sandbox: file size in bytes
+  changes?: number                 // sandbox: edit count
+  files?: { path: string; language: string }[]  // sandbox: file_list result
   results?: { title: string; url: string; snippet: string }[]
   urls?: string[]
   scrapedPages?: { url: string; title: string; textLength: number }[]
@@ -247,6 +253,7 @@ interface ChatEventHandlers {
   onRagStart: (data: { chunks: number }) => void
   onRagDone: (data: { totalChunks: number; keptChunks: number; method: string }) => void
   onToolResult: (toolCall: ToolCall) => void
+  onFileOp: (data: { tool, path?, size?, content?, language?, changes?, files? }) => void
   onDone: (payload: DonePayload) => void
   onError: (error: string) => void
 }
@@ -266,42 +273,43 @@ Returns an abort function (`() => controller.abort()`).
 | `scraping_done` | `{ pages, results: [...] }` | `onScrapingDone` → `setToolCall(cid, { ...tc, status:'rag', scrapedPages })` |
 | `rag_start` | `{ chunks }` | `onRagStart` → `updateToolCallStatus(cid, 'rag')` |
 | `rag_done` | `{ totalChunks, keptChunks, method }` | `onRagDone` → `setToolCall(cid, { ...tc, status:'inferencing', totalChunks, keptChunks, method })` |
-| `tool_result` | `{ status }` | `onToolResult` → `updateToolCallStatus(cid, status)` |
+| `tool_result` | `{ status, path?, size?, content?, ... }` | `onToolResult` → merge в toolCall + `updateToolCallStatus` |
+| `file_written` | `{ tool, path, size, content }` | `onFileOp` → `setToolCall(cid, { ...tc, path, size, content, status:'done' })` |
+| `file_read` | `{ tool, path, content, language }` | `onFileOp` → `setToolCall(cid, { ...tc, path, content, language, status:'done' })` |
+| `file_edited` | `{ tool, path, changes }` | `onFileOp` → `setToolCall(cid, { ...tc, path, changes, status:'done' })` |
+| `file_deleted` | `{ tool, path }` | `onFileOp` → `setToolCall(cid, { ...tc, path, status:'done' })` |
+| `file_listed` | `{ tool, files }` | `onFileOp` → `setToolCall(cid, { ...tc, files, status:'done' })` |
 | `done` | `{ conversationId, messageId }` | `onDone` → `setIsStreaming(false)`, `setStreamingConversation(null)`, `status='done'` |
 | `error` | `{ error }` | `onError` → `setIsStreaming(false)`, `setStreamingConversation(null)`, `status='done'` |
 
 ## Tool pipeline
 
-Triggered when the LLM responds with a `web_search` tool call (detected server-side by `detectToolCall`). The backend executes:
+The LLM can call two categories of tools, detected server-side by `detectToolCall`. The pipeline dispatches by tool name.
+
+### Web search pipeline (`web_search`)
 
 ```
-tool_call (LLM requested search)
-  │
-  ├─ 1. SEARCH ─────────────────────────────────────
-  │     DuckDuckGo text search (Python ddgs subprocess)
-  │     Returns 10 results: title, url, snippet
-  │     → searching_done SSE event
-  │
-  ├─ 2. SCRAPE ─────────────────────────────────────
-  │     Top 5 URLs fetched + parsed with Mozilla Readability
-  │     Extracts full article text content
-  │     → scraping_start / scraping_done events
-  │
-  ├─ 3. RAG ────────────────────────────────────────
-  │     Content chunked (paragraph boundaries, max 5KB per chunk)
-  │     Scored via semantic embeddings (all-MiniLM-L6-v2, cosine sim)
-  │     Fallback: TF-IDF keyword scoring
-  │     Filter: score > 0.4 OR keyword match
-  │     Sorted by relevance, capped at ~4K chars
-  │     → rag_start / rag_done events
-  │
-  └─ 4. INFERENCE ──────────────────────────────────
-        Context injected into system prompt with citation instructions
-        LLM generates final answer
-        → tool_result event, then standard content / reasoning / done
+tool_call → SEARCH → scraping_start / scraping_done → rag_start / rag_done → tool_result → INFERENCE
 ```
 
-On pipeline failure, `searching_done` with `total: 0` is emitted; the LLM is asked to answer from its own knowledge.
+1. DuckDuckGo text search → `searching_done` event
+2. Top 5 URLs fetched + Readability extraction → `scraping_start` / `scraping_done`
+3. Content chunked, embedded, scored (semantic + TF-IDF) → `rag_start` / `rag_done`
+4. Context injected into system prompt → LLM streams final answer
+
+On pipeline failure, `searching_done` with `total: 0` is emitted; LLM answers from own knowledge.
+
+### Sandbox pipeline (`file_write`, `file_read`, `file_edit`, `file_delete`, `file_list`)
+
+```
+tool_call → FS operation → file_* event → tool_result → INFERENCE
+```
+
+1. `detectToolCall` returns `{ name, args }` — dispatched by tool name
+2. FS operation executes against `~/.trillian/sessions/<conversation_id>/artifacts/`
+3. Sandbox SSE event emitted (`file_written` / `file_read` / `file_edited` / `file_deleted` / `file_listed`)
+4. `tool_result` event includes operation metadata (`path`, `size`, `content` preview, etc.)
+5. LLM streams a response acknowledging the result
 
 ## Streaming state management (`Chat.tsx:94`)
 
@@ -346,12 +354,13 @@ Core component, 274 lines. Contains inline `MessageBubble` and `ReasoningBlock` 
 
 ### ToolCallBlock (`widgets/Chat/ui/ToolCallBlock.tsx`)
 
-147 lines. Renders the search/scraping/RAG pipeline as collapsible sections:
+Renders the tool pipeline as collapsible sections:
 
 - **SearchResults** — list of clickable links (title + snippet), opens in new tab
 - **ScrapingStatus** — spinner + list of scraped URLs with text length
 - **RagStatus** — chunk scoring details (totalChunks, keptChunks, method)
 - **InferencingStatus** — final generation spinner
+- **FileOperationStatus** — sandbox file ops with accent left border, collapsible spoiler, shows file name + size + content preview (first 100 chars)
 
 ### ChatPrompt (`widgets/ChatPrompt/ui/ChatPrompt.tsx`)
 

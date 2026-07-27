@@ -89,7 +89,7 @@ export function appendChunk(
   ).run(newContent, newReasoning, messageId)
 }
 
-export function updateToolCallStatus(conversationId: string, messageId: string, status: string): void {
+export function updateToolCallStatus(conversationId: string, messageId: string, status: string, extra?: Record<string, unknown>): void {
   const db = getDb()
   const message = db.prepare(
     'SELECT * FROM messages WHERE id = ? AND conversationId = ?'
@@ -101,6 +101,9 @@ export function updateToolCallStatus(conversationId: string, messageId: string, 
 
   const toolCall = JSON.parse(message.toolCall as string)
   toolCall.status = status
+  if (extra) {
+    Object.assign(toolCall, extra)
+  }
 
   db.prepare('UPDATE messages SET toolCall = ? WHERE id = ?').run(JSON.stringify(toolCall), messageId)
 }
