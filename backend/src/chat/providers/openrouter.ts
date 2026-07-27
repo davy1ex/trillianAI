@@ -111,6 +111,8 @@ export async function streamOpenRouterChat(
   let hadContent = false
 
   for await (const chunk of result) {
+    if (res.destroyed) break
+
     const delta = (chunk as any).choices?.[0]?.delta
     if (!delta) continue
 

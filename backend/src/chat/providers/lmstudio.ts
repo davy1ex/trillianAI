@@ -116,6 +116,7 @@ export async function streamLmStudioChat(
   ])
 
   while (true) {
+    if (res.destroyed) break
     const { done, value } = await reader.read()
     if (done) break
 
