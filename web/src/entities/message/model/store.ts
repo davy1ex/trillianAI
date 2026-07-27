@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Message, MessageRole } from './types'
+import type { Message, MessageRole, ToolCall, ToolCallStatus } from './types'
 
 function createId(): string {
   return crypto.randomUUID()
@@ -14,6 +14,8 @@ interface MessageState {
   setMessages: (conversationId: string, messages: Message[]) => void
   addMessage: (conversationId: string, role: MessageRole, content: string, reasoning?: string) => Message
   appendChunk: (conversationId: string, content: string, reasoning?: string) => void
+  setToolCall: (conversationId: string, toolCall: ToolCall) => void
+  updateToolCallStatus: (conversationId: string, status: ToolCallStatus) => void
 }
 
 export const useMessageStore = create<MessageState>((set) => ({
@@ -34,6 +36,7 @@ export const useMessageStore = create<MessageState>((set) => ({
       role,
       content,
       reasoning: reasoning ?? null,
+      toolCall: null,
       createdAt: timestamp(),
     }
     set((state) => ({
@@ -64,6 +67,47 @@ export const useMessageStore = create<MessageState>((set) => ({
           reasoning !== undefined
             ? (last.reasoning ?? '') + reasoning
             : last.reasoning,
+      }
+
+      return {
+        messagesByConversation: {
+          ...state.messagesByConversation,
+          [conversationId]: updated,
+        },
+      }
+    })
+  },
+
+  setToolCall: (conversationId, toolCall) => {
+    set((state) => {
+      const messages = state.messagesByConversation[conversationId]
+      if (!messages || messages.length === 0) return state
+
+      const updated = [...messages]
+      const last = updated[updated.length - 1]
+      updated[updated.length - 1] = { ...last, toolCall }
+
+      return {
+        messagesByConversation: {
+          ...state.messagesByConversation,
+          [conversationId]: updated,
+        },
+      }
+    })
+  },
+
+  updateToolCallStatus: (conversationId, status) => {
+    set((state) => {
+      const messages = state.messagesByConversation[conversationId]
+      if (!messages || messages.length === 0) return state
+
+      const updated = [...messages]
+      const last = updated[updated.length - 1]
+      if (!last.toolCall) return state
+
+      updated[updated.length - 1] = {
+        ...last,
+        toolCall: { ...last.toolCall, status },
       }
 
       return {

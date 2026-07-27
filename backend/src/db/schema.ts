@@ -18,6 +18,7 @@ export function initDatabase(): void {
       role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
       content TEXT NOT NULL,
       reasoning TEXT,
+      toolCall TEXT,
       createdAt TEXT NOT NULL,
       FOREIGN KEY (conversationId) REFERENCES conversations(id) ON DELETE CASCADE
     );
@@ -27,6 +28,12 @@ export function initDatabase(): void {
       value TEXT NOT NULL
     );
   `)
+
+  try {
+    db.exec('ALTER TABLE messages ADD COLUMN toolCall TEXT')
+  } catch {
+    // column already exists
+  }
 
   const count = db.prepare('SELECT COUNT(*) as cnt FROM conversations').get() as { cnt: number }
   if (count.cnt === 0) {
