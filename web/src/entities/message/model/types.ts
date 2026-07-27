@@ -2,6 +2,11 @@ export type MessageRole = 'user' | 'assistant'
 
 export type ToolCallStatus = 'searching' | 'scraping' | 'rag' | 'inferencing' | 'done'
 
+export interface PlanTask {
+  description: string
+  status: 'pending' | 'completed'
+}
+
 export interface ToolCall {
   tool: string
   query: string
@@ -26,5 +31,6 @@ export interface Message {
   content: string
   reasoning: string | null
   toolCall: ToolCall | null
+  plan: PlanTask[] | null
   createdAt: string
 }

@@ -1,2 +1,2 @@
-export type { Message, MessageRole } from './model/types'
+export type { Message, MessageRole, PlanTask } from './model/types'
 export { useMessageStore } from './model/store'

@@ -9,6 +9,7 @@ import { ChatPrompt } from '../../../widgets/ChatPrompt'
 import { Markdown } from '../../../shared/ui/Markdown'
 import type { Message } from '../../../entities/message'
 import { ToolCallBlock } from './ToolCallBlock'
+import { PlanBlock } from './PlanBlock'
 import styles from './Chat.module.css'
 
 function slugFromPrompt(prompt: string): string {
@@ -73,6 +74,9 @@ function MessageBubble({ message, isStreaming }: { message: Message; isStreaming
       {message.role === 'assistant' && message.reasoning && (
         <ReasoningBlock message={message} isStreaming={isStreaming} />
       )}
+      {message.role === 'assistant' && message.plan && (
+        <PlanBlock tasks={message.plan} />
+      )}
       <div className={styles.bubble}>
         <div className={styles.content}>
           {message.role === 'assistant' ? (
@@ -108,6 +112,8 @@ export const Chat = () => {
   const appendChunk = useMessageStore((s) => s.appendChunk)
   const setToolCall = useMessageStore((s) => s.setToolCall)
   const updateToolCallStatus = useMessageStore((s) => s.updateToolCallStatus)
+  const setPlan = useMessageStore((s) => s.setPlan)
+  const updatePlanTask = useMessageStore((s) => s.updatePlanTask)
   const provider = useSettingsStore((s) => s.provider)
   const reasoningLevel = useSettingsStore((s) => s.reasoningLevel)
   const systemPrompt = useSettingsStore((s) => s.systemPrompt)
@@ -196,6 +202,8 @@ export const Chat = () => {
         cid,
         {
           onContent: (content) => appendChunk(cid, content),
+          onPlan: (data) => setPlan(cid, data.tasks.map(t => ({ description: t.description, status: t.status as 'pending' | 'completed' }))),
+          onPlanUpdate: (data) => updatePlanTask(cid, data.completedTaskIndex, 'completed'),
           onReasoning: (reasoning) => appendChunk(cid, '', reasoning),
           onToolCall: (toolCall) => setToolCall(cid, toolCall),
           onToolResult: (toolCall) => {
@@ -226,7 +234,7 @@ export const Chat = () => {
             const last = msgs?.[msgs.length - 1]
             if (last?.toolCall) setToolCall(cid, { ...last.toolCall, status: 'rag', scrapedPages: data.results })
           },
-          onRagStart: (data) => {
+          onRagStart: (_data) => {
             updateToolCallStatus(cid, 'rag')
           },
           onRagDone: (data) => {

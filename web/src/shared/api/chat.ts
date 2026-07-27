@@ -8,6 +8,8 @@ export interface DonePayload {
 export interface ChatEventHandlers {
   onContent: (content: string) => void
   onReasoning: (content: string) => void
+  onPlan: (data: { tasks: { description: string; status: string }[] }) => void
+  onPlanUpdate: (data: { completedTaskIndex: number; status: string }) => void
   onToolCall: (toolCall: ToolCall) => void
   onSearchingDone: (data: { results: { title: string; url: string; snippet: string }[] }) => void
   onScrapingStart: (data: { urls: string[] }) => void
@@ -77,6 +79,10 @@ export function sendChatMessageSSE(
               handlers.onContent(parsed.content)
             } else if (currentEvent === 'reasoning') {
               handlers.onReasoning(parsed.content)
+            } else if (currentEvent === 'plan') {
+              handlers.onPlan({ tasks: parsed.tasks ?? [] })
+            } else if (currentEvent === 'plan_update') {
+              handlers.onPlanUpdate({ completedTaskIndex: parsed.completedTaskIndex, status: parsed.status })
             } else if (currentEvent === 'tool_call') {
               handlers.onToolCall({ tool: parsed.tool, query: parsed.query, status: 'searching' })
             } else if (currentEvent === 'searching_done') {

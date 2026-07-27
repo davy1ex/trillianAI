@@ -89,6 +89,13 @@ export function appendChunk(
   ).run(newContent, newReasoning, messageId)
 }
 
+export function setToolCall(conversationId: string, messageId: string, toolCall: ToolCall): void {
+  const db = getDb()
+  db.prepare(
+    'UPDATE messages SET toolCall = ? WHERE id = ? AND conversationId = ?'
+  ).run(JSON.stringify(toolCall), messageId, conversationId)
+}
+
 export function updateToolCallStatus(conversationId: string, messageId: string, status: string, extra?: Record<string, unknown>): void {
   const db = getDb()
   const message = db.prepare(
@@ -97,9 +104,8 @@ export function updateToolCallStatus(conversationId: string, messageId: string, 
 
   if (!message) return
   if (message.role !== 'assistant') return
-  if (!message.toolCall) return
 
-  const toolCall = JSON.parse(message.toolCall as string)
+  const toolCall: any = message.toolCall ? JSON.parse(message.toolCall as string) : {}
   toolCall.status = status
   if (extra) {
     Object.assign(toolCall, extra)

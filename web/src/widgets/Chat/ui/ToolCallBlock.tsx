@@ -39,7 +39,7 @@ function SearchResults({ results, query }: { results: NonNullable<ToolCall['resu
 function ScrapingStatus({ status, urls, scrapedPages }: { status: string; urls?: string[]; scrapedPages?: NonNullable<ToolCall['scrapedPages']> }) {
   const [open, setOpen] = useState(false)
   const isRunning = status === 'scraping'
-  const isDone = status !== 'scraping' && status !== 'searching'
+
   const total = urls?.length ?? 0
   const done = scrapedPages?.length ?? 0
 

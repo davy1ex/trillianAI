@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Message, MessageRole, ToolCall, ToolCallStatus } from './types'
+import type { Message, MessageRole, PlanTask, ToolCall, ToolCallStatus } from './types'
 
 function createId(): string {
   return crypto.randomUUID()
@@ -16,6 +16,8 @@ interface MessageState {
   appendChunk: (conversationId: string, content: string, reasoning?: string) => void
   setToolCall: (conversationId: string, toolCall: ToolCall) => void
   updateToolCallStatus: (conversationId: string, status: ToolCallStatus) => void
+  setPlan: (conversationId: string, tasks: PlanTask[]) => void
+  updatePlanTask: (conversationId: string, taskIndex: number, status: 'completed') => void
 }
 
 export const useMessageStore = create<MessageState>((set) => ({
@@ -37,6 +39,7 @@ export const useMessageStore = create<MessageState>((set) => ({
       content,
       reasoning: reasoning ?? null,
       toolCall: null,
+      plan: null,
       createdAt: timestamp(),
     }
     set((state) => ({
@@ -110,6 +113,46 @@ export const useMessageStore = create<MessageState>((set) => ({
         toolCall: { ...last.toolCall, status },
       }
 
+      return {
+        messagesByConversation: {
+          ...state.messagesByConversation,
+          [conversationId]: updated,
+        },
+      }
+    })
+  },
+
+  setPlan: (conversationId, tasks) => {
+    set((state) => {
+      const messages = state.messagesByConversation[conversationId]
+      if (!messages || messages.length === 0) return state
+
+      const updated = [...messages]
+      const last = updated[updated.length - 1]
+      if (last.role !== 'assistant') return state
+
+      updated[updated.length - 1] = { ...last, plan: tasks }
+      return {
+        messagesByConversation: {
+          ...state.messagesByConversation,
+          [conversationId]: updated,
+        },
+      }
+    })
+  },
+
+  updatePlanTask: (conversationId, taskIndex, status) => {
+    set((state) => {
+      const messages = state.messagesByConversation[conversationId]
+      if (!messages || messages.length === 0) return state
+      if (!messages[messages.length - 1].plan) return state
+
+      const updated = [...messages]
+      const last = updated[updated.length - 1]
+      const plan = last.plan!.map((t, i) =>
+        i === taskIndex ? { ...t, status } : t,
+      )
+      updated[updated.length - 1] = { ...last, plan }
       return {
         messagesByConversation: {
           ...state.messagesByConversation,

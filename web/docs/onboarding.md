@@ -264,7 +264,9 @@ Returns an abort function (`() => controller.abort()`).
 ### SSE event types
 
 | Event | Payload | Handler |
-|---|---|---|
+|---|---|---|---|
+| `plan` | `{ tasks: [{ description: string, status: 'pending' }] }` | `onPlan` → store plan on the last assistant message. Emitted twice: first with `Analyzing your request...` (immediate), then with the real tasks after tool detection |
+| `plan_update` | `{ completedTaskIndex: number, status: 'completed' }` | `onPlanUpdate` → mark task index as `[x]` completed (web_search stages only) |
 | `content` | `{ content: string }` | `onContent` → `appendChunk(cid, content)` |
 | `reasoning` | `{ content: string }` | `onReasoning` → `appendChunk(cid, '', reasoning)` |
 | `tool_call` | `{ tool, query }` | `onToolCall` → `setToolCall(cid, { tool, query, status:'searching' })` |

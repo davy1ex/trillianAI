@@ -19,6 +19,125 @@ function elapsed(start: number) {
 
 const router = Router()
 
+const PLAN_GENERATION_PROMPT = `You are a task planning assistant. Break down the user's request into a sequence of clear, actionable steps that an AI assistant would follow.
+
+Rules:
+- Return ONLY a JSON array of objects with a "description" field
+- Each description must be concise (5-15 words)
+- List 2-5 steps maximum
+- Steps must be sequential and logical
+- No markdown, no explanations, ONLY valid JSON
+
+Example:
+[{"description": "Search for relevant information"}, {"description": "Analyze and extract key facts"}, {"description": "Formulate the final answer"}]`
+
+interface PlanTask {
+  description: string
+}
+
+async function generatePlan(
+  prompt: string,
+  historyMessages: { role: string; content: string }[],
+  systemPrompt: string | undefined,
+  settings: { provider: string; baseUrl: string; modelName: string },
+): Promise<PlanTask[]> {
+  try {
+    const messages: { role: string; content: string }[] = [
+      { role: 'system', content: PLAN_GENERATION_PROMPT },
+    ]
+    if (systemPrompt) messages.push({ role: 'system', content: systemPrompt })
+    messages.push(...historyMessages)
+    messages.push({ role: 'user', content: prompt })
+
+    let url: string
+    let headers: Record<string, string>
+    let body: string
+
+    if (settings.provider === 'openrouter') {
+      const apiKey = process.env.OPENROUTER_API_KEY
+      if (!apiKey) return []
+      url = 'https://openrouter.ai/api/v1/chat/completions'
+      headers = { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' }
+      body = JSON.stringify({
+        model: settings.modelName || 'openai/gpt-4o-mini',
+        messages,
+        stream: false,
+      })
+    } else {
+      const apiBase = settings.baseUrl || 'http://localhost:1234'
+      url = `${apiBase}/v1/chat/completions`
+      headers = { 'Content-Type': 'application/json' }
+      body = JSON.stringify({
+        model: settings.modelName || 'qwen/qwen3.5-9b',
+        messages,
+        stream: false,
+      })
+    }
+
+    const resp = await fetch(url, { method: 'POST', headers, body })
+    if (!resp.ok) return []
+
+    const data = await resp.json() as any
+    const content = data.choices?.[0]?.message?.content?.trim()
+    if (!content) return []
+
+    const jsonStr = content.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim()
+    const tasks = JSON.parse(jsonStr)
+    if (Array.isArray(tasks)) {
+      return tasks
+        .map((t: any) => ({ description: String(t.description || t.task || t.step || '') }))
+        .filter(t => t.description.length > 0)
+        .slice(0, 5)
+    }
+    return []
+  } catch (err) {
+    console.log(`[${ts()}] generatePlan error: ${err}`)
+    return []
+  }
+}
+
+function fallbackPlan(toolName: string, args: Record<string, any>): PlanTask[] {
+  switch (toolName) {
+    case 'web_search':
+      return [
+        { description: `Search for: "${args.query}"` },
+        { description: 'Extract and analyze relevant content' },
+        { description: 'Rank context with embeddings' },
+        { description: 'Generate answer with citations' },
+      ]
+    case 'file_write':
+      return [
+        { description: `Write file "${args.path || 'document'}"` },
+        { description: 'Confirm the result' },
+      ]
+    case 'file_read':
+      return [
+        { description: `Read file "${args.path}"` },
+        { description: 'Present the content' },
+      ]
+    case 'file_edit':
+      return [
+        { description: `Edit file "${args.path}"` },
+        { description: 'Confirm the change' },
+      ]
+    case 'file_delete':
+      return [
+        { description: `Delete file "${args.path}"` },
+        { description: 'Confirm deletion' },
+      ]
+    case 'file_list':
+      return [
+        { description: 'List files in sandbox' },
+        { description: 'Present the file list' },
+      ]
+    default:
+      return [
+        { description: `Execute ${toolName}` },
+        { description: 'Generate response' },
+      ]
+  }
+}
+
 const TOOL_DEFINITIONS = [
   {
     type: 'function' as const,
@@ -168,7 +287,8 @@ async function detectToolCall(
     }
 
     return null
-  } catch {
+  } catch (err) {
+    console.log(`[${ts()}] detectToolCall error: ${err}`)
     return null
   }
 }
@@ -186,11 +306,11 @@ router.post('/', async (req, res) => {
   }
 
   const settings = getSettings()
-
   const historyMessages = conversationId
     ? messageStore.getMessages(conversationId).map(m => ({ role: m.role, content: m.content }))
     : []
 
+  // --- Detect tool first, then decide if plan is needed ---
   const toolCall = await detectToolCall(
     prompt,
     historyMessages,
@@ -198,6 +318,7 @@ router.post('/', async (req, res) => {
     { provider: activeProvider, baseUrl: baseUrl || settings.baseUrl, modelName: modelName || settings.modelName },
   )
 
+  // --- No tool path: delegate to provider (no plan) ---
   if (!toolCall) {
     console.log(`[${ts()}] ${elapsed(startTime)} → no tool, delegating to ${activeProvider}`)
     if (activeProvider === 'openrouter') {
@@ -206,11 +327,10 @@ router.post('/', async (req, res) => {
     return handleLmStudioChat(req, res)
   }
 
-  // --- Tool call path: dispatch by tool type ---
-
+  // --- Tool call path ---
   console.log(`[${ts()}] ${elapsed(startTime)} → tool detected: "${toolCall.name}"`)
 
-  const cid = conversationId ?? conversationStore.createConversation('New chat').id
+  const cid = conversationId ?? conversationStore.createConversation('Новый чат').id
   const toolStatus = toolCall.name === 'web_search' ? 'searching' : 'inferencing'
   const toolPayload: any = { tool: toolCall.name, status: toolStatus, ...toolCall.args }
 
@@ -218,6 +338,37 @@ router.post('/', async (req, res) => {
   const assistantMessage = messageStore.addMessage(cid, 'assistant', '', undefined, toolPayload)
 
   setSSEHeaders(res)
+
+  // --- Shared helpers ---
+  function planToContext(planTasks: PlanTask[]): string {
+    if (planTasks.length === 0) return ''
+    return '\n\nPlan to follow:\n' + planTasks.map((t, i) => `  ${i + 1}. ${t.description}`).join('\n')
+  }
+  function emitPlanUpdate(planTasks: PlanTask[], fromIndex: number) {
+    for (let i = fromIndex; i < planTasks.length; i++) {
+      res.write(`event: plan_update\ndata: ${JSON.stringify({ completedTaskIndex: i, status: 'completed' })}\n\n`)
+    }
+  }
+
+  // --- Generate and emit plan (todo list) ---
+  const plan: PlanTask[] = []
+  const generated = await generatePlan(
+    prompt,
+    historyMessages,
+    systemPrompt ?? settings.systemPrompt,
+    { provider: activeProvider, baseUrl: baseUrl || settings.baseUrl, modelName: modelName || settings.modelName },
+  )
+  if (generated.length > 0) {
+    plan.push(...generated.map(t => ({ ...t, status: 'pending' as const })))
+    console.log(`[${ts()}] ${elapsed(startTime)} → plan (LLM): ${plan.map(t => t.description).join(' | ')}`)
+  } else {
+    const fallback = fallbackPlan(toolCall.name, toolCall.args)
+    plan.push(...fallback.map(t => ({ ...t, status: 'pending' as const })))
+    console.log(`[${ts()}] ${elapsed(startTime)} → plan (fallback): ${plan.map(t => t.description).join(' | ')}`)
+  }
+  // Replace the initial "Analyzing..." plan with the real one
+  res.write(`event: plan\ndata: ${JSON.stringify({ tasks: plan })}\n\n`)
+
   res.write(`event: tool_call\ndata: ${JSON.stringify({ tool: toolCall.name, ...toolCall.args })}\n\n`)
 
   if (toolCall.name === 'web_search') {
@@ -228,6 +379,7 @@ router.post('/', async (req, res) => {
 
       const results = searchResults.map(r => ({ title: r.title, url: r.url, snippet: r.snippet }))
       res.write(`event: searching_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.args.query, total: results.length, results })}\n\n`)
+      res.write(`event: plan_update\ndata: ${JSON.stringify({ completedTaskIndex: 0, status: 'completed' })}\n\n`)
 
       const topUrls = searchResults.slice(0, 5).map(r => r.url)
       messageStore.updateToolCallStatus(cid, assistantMessage.id, 'scraping')
@@ -237,6 +389,7 @@ router.post('/', async (req, res) => {
 
       const scraped = scrapeResults.filter(s => s.content && !s.error).map(s => ({ url: s.url, title: s.title, textLength: s.textLength }))
       res.write(`event: scraping_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.args.query, pages: scraped.length, results: scraped })}\n\n`)
+      res.write(`event: plan_update\ndata: ${JSON.stringify({ completedTaskIndex: 1, status: 'completed' })}\n\n`)
 
       for (const sr of searchResults) {
         const sc = scrapeResults.find(s => s.url === sr.url)
@@ -252,6 +405,7 @@ router.post('/', async (req, res) => {
       context = ragContext
 
       res.write(`event: rag_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.args.query, totalChunks, keptChunks, method })}\n\n`)
+      res.write(`event: plan_update\ndata: ${JSON.stringify({ completedTaskIndex: 2, status: 'completed' })}\n\n`)
     } catch (err: any) {
       console.log(`[${ts()}] ${elapsed(startTime)} ✗ search pipeline error: ${err.message}`)
       res.write(`event: searching_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.args.query, total: 0, results: [] })}\n\n`)
@@ -260,11 +414,13 @@ router.post('/', async (req, res) => {
 
     messageStore.updateToolCallStatus(cid, assistantMessage.id, 'inferencing')
     res.write(`event: tool_result\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.args.query, status: 'inferencing' })}\n\n`)
+    emitPlanUpdate(plan, 3)
     console.log(`[${ts()}] ${elapsed(startTime)} → search done, starting LLM stream`)
 
     try {
       const finalSystemPrompt = (systemPrompt ?? settings.systemPrompt ?? 'You are a helpful AI assistant.')
         + `\n\nUse the following web search results to answer the user's question. Always cite sources when using information from search results.\n\n${context}`
+        + planToContext(plan)
 
       if (activeProvider === 'openrouter') {
         const contextMessages: { role: string; content: string }[] = []
@@ -359,6 +515,7 @@ router.post('/', async (req, res) => {
 
       const finalSystemPrompt = (systemPrompt ?? settings.systemPrompt ?? 'You are a helpful AI assistant.')
         + `\n\nThe user asked you to perform a file operation. Here is the result:\n${resultContext}\n\nAcknowledge the result and assist the user further if needed.`
+        + planToContext(plan)
 
       if (activeProvider === 'openrouter') {
         const contextMessages: { role: string; content: string }[] = []

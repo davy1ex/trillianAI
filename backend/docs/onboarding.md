@@ -197,6 +197,29 @@ All routes mounted under Express 5 at `localhost:3001`.
 
 Each event has an `event:` line followed by one or more `data:` lines. Backend sets SSE headers: `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `Connection: keep-alive`, `X-Accel-Buffering: no`.
 
+### Plan / Todo events
+
+The plan/todo feature is active only for **tool call paths** (web_search or sandbox tools). For no-tool queries (simple text responses), no plan is shown — the provider streams directly as before.
+
+**Flow (tool path only):**
+
+1. `detectToolCall()` runs first (no SSE yet — user sees nothing)
+2. If tool detected: `setSSEHeaders`, try LLM-based plan generation with `PLAN_GENERATION_PROMPT`; on failure → `fallbackPlan(toolName, args)` derives steps from the detected tool (e.g. `file_write` → "Write file X / Confirm result", `web_search` → "Search for X / Extract / Rank / Answer")
+3. `event: plan` emitted with the task list
+4. For `web_search`: `plan_update` events mark each pipeline stage (`searching_done`, `scraping_done`, `rag_done`, `tool_result`)
+5. The plan is injected into the final LLM system prompt via `planToContext()` so the model follows its own steps
+
+```
+event: plan
+data: {"tasks":[{"description":"Search for relevant information","status":"pending"},{"description":"Fetch and extract content","status":"pending"},{"description":"Analyze and rank context","status":"pending"},{"description":"Formulate the final answer","status":"pending"}]}
+
+event: plan_update                                            (web_search only)
+data: {"completedTaskIndex":0,"status":"completed"}
+
+event: plan_update
+data: {"completedTaskIndex":1,"status":"completed"}
+```
+
 ### Basic events
 
 ```
