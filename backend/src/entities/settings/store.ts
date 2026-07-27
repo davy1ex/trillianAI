@@ -20,7 +20,7 @@ export function getSettings(): Settings {
   return {
     provider: map.provider ?? 'openrouter',
     baseUrl: map.baseUrl ?? 'http://localhost:1234',
-    modelName: map.modelName ?? 'openai/gpt-4o-mini',
+    modelName: map.modelName ?? 'deepseek/deepseek-v4-flash',
     reasoningLevel: map.reasoningLevel ?? 'on',
     systemPrompt: map.systemPrompt ?? 'You are a helpful assistant.',
   }

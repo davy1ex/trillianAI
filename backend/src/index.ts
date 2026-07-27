@@ -24,6 +24,7 @@ import { messageRoutes } from "./entities/message/routes";
 import { modelRoutes } from "./entities/model/routes";
 import { chatRoutes } from "./chat/routes";
 import { settingsRoutes } from "./entities/settings/routes";
+import { toolRoutes } from "./tools/routes";
 import { initDatabase } from "./db/schema";
 
 const app = express();
@@ -44,6 +45,7 @@ app.use("/api", messageRoutes);
 app.use("/api/models", modelRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/settings", settingsRoutes);
+app.use("/api/tools", toolRoutes);
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
@@ -53,3 +55,6 @@ const PORT = parseInt(process.env.PORT || "3001", 10);
 app.listen(PORT, () => {
   console.info(`Server running on http://localhost:${PORT}`);
 });
+
+// background warmup — load embedding model so first tool-call doesn't block
+import("./tools/embeddings").then(m => m.warmup())

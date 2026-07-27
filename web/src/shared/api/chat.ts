@@ -1,3 +1,5 @@
+import type { ToolCall } from '../../entities/message/model/types'
+
 export interface DonePayload {
   conversationId: string
   messageId: string
@@ -6,6 +8,8 @@ export interface DonePayload {
 export interface ChatEventHandlers {
   onContent: (content: string) => void
   onReasoning: (content: string) => void
+  onToolCall: (toolCall: ToolCall) => void
+  onToolResult: (toolCall: ToolCall) => void
   onDone: (payload: DonePayload) => void
   onError: (error: string) => void
 }
@@ -67,6 +71,10 @@ export function sendChatMessageSSE(
               handlers.onContent(parsed.content)
             } else if (currentEvent === 'reasoning') {
               handlers.onReasoning(parsed.content)
+            } else if (currentEvent === 'tool_call') {
+              handlers.onToolCall({ tool: parsed.tool, query: parsed.query, status: 'searching' })
+            } else if (currentEvent === 'tool_result') {
+              handlers.onToolResult({ tool: parsed.tool, query: parsed.query, status: 'searched' })
             } else if (currentEvent === 'done') {
               handlers.onDone(parsed as DonePayload)
             } else if (currentEvent === 'error') {

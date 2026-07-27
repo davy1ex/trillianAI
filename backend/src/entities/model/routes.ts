@@ -1,6 +1,7 @@
 import { Router } from 'express'
 
 const OPENROUTER_MODELS = [
+  { key: 'deepseek/deepseek-v4-flash', provider: 'openrouter' },
   { key: 'openai/gpt-4o', provider: 'openrouter' },
   { key: 'openai/gpt-4o-mini', provider: 'openrouter' },
   { key: 'openai/gpt-5', provider: 'openrouter' },
@@ -12,7 +13,6 @@ const OPENROUTER_MODELS = [
   { key: 'google/gemini-2.5-pro', provider: 'openrouter' },
   { key: 'meta-llama/llama-4', provider: 'openrouter' },
   { key: 'deepseek/deepseek-chat', provider: 'openrouter' },
-  { key: 'deepseek/deepseek-v4-flash', provider: 'openrouter' },
   { key: 'mistral/mistral-large', provider: 'openrouter' },
 ]
 

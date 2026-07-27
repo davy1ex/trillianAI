@@ -8,6 +8,7 @@ import { fetchMessages } from '../../../shared/api/messages'
 import { ChatPrompt } from '../../../widgets/ChatPrompt'
 import { Markdown } from '../../../shared/ui/Markdown'
 import type { Message } from '../../../entities/message'
+import { ToolCallBlock } from './ToolCallBlock'
 import styles from './Chat.module.css'
 
 function slugFromPrompt(prompt: string): string {
@@ -66,6 +67,9 @@ function ReasoningBlock({ message, isStreaming }: { message: Message; isStreamin
 function MessageBubble({ message, isStreaming }: { message: Message; isStreaming: boolean }) {
   return (
     <div className={`${styles.message} ${message.role === 'user' ? styles.user : styles.assistant}`}>
+      {message.role === 'assistant' && message.toolCall && (
+        <ToolCallBlock toolCall={message.toolCall} />
+      )}
       {message.role === 'assistant' && message.reasoning && (
         <ReasoningBlock message={message} isStreaming={isStreaming} />
       )}
@@ -94,14 +98,16 @@ export const Chat = () => {
 
   const conversations = useConversationStore((s) => s.conversations)
   const activeConversationId = useConversationStore((s) => s.activeConversationId)
-  const setConversations = useConversationStore((s) => s.setConversations)
-  const setActiveConversation = useConversationStore((s) => s.setActiveConversation)
+  const addConversation = useConversationStore((s) => s.addConversation)
   const renameConversation = useConversationStore((s) => s.renameConversation)
+  const setStreamingConversation = useConversationStore((s) => s.setStreamingConversation)
 
   const messagesByConversation = useMessageStore((s) => s.messagesByConversation)
   const setMessages = useMessageStore((s) => s.setMessages)
   const addMessage = useMessageStore((s) => s.addMessage)
   const appendChunk = useMessageStore((s) => s.appendChunk)
+  const setToolCall = useMessageStore((s) => s.setToolCall)
+  const updateToolCallStatus = useMessageStore((s) => s.updateToolCallStatus)
   const provider = useSettingsStore((s) => s.provider)
   const reasoningLevel = useSettingsStore((s) => s.reasoningLevel)
   const systemPrompt = useSettingsStore((s) => s.systemPrompt)
@@ -113,12 +119,29 @@ export const Chat = () => {
     [messagesByConversation, activeConversationId],
   )
 
-  useEffect(() => {
+  const refreshMessages = useCallback(() => {
     if (!activeConversationId) return
     fetchMessages(activeConversationId).then((msgs) => {
-      setMessages(activeConversationId, msgs)
-    })
+      if (msgs.length > 0) {
+        setMessages(activeConversationId, msgs)
+      }
+    }).catch(() => {})
   }, [activeConversationId, setMessages])
+
+  useEffect(() => {
+    refreshMessages()
+  }, [refreshMessages])
+
+  // Poll for fresh messages when SSE is disconnected but tool-call was pending
+  useEffect(() => {
+    if (isStreaming) return
+    if (messages.length === 0) return
+    const last = messages[messages.length - 1]
+    if (last.role !== 'assistant' || !last.toolCall) return
+    if (last.content.length > 0) return
+    const interval = setInterval(refreshMessages, 2500)
+    return () => clearInterval(interval)
+  }, [isStreaming, messages, refreshMessages])
 
   const handleScroll = useCallback(() => {
     const el = listRef.current
@@ -138,11 +161,15 @@ export const Chat = () => {
     abortRef.current?.()
     abortRef.current = null
     setIsStreaming(false)
-  }, [])
+    setStreamingConversation(null)
+  }, [setStreamingConversation])
 
   useEffect(() => {
-    return () => stopStreaming()
-  }, [stopStreaming])
+    const sid = useConversationStore.getState().streamingConversationId
+    if (sid && sid === activeConversationId) {
+      setIsStreaming(true)
+    }
+  }, [])
 
   const handleSend = useCallback(() => {
     const text = input.trim()
@@ -154,8 +181,9 @@ export const Chat = () => {
       addMessage(cid, 'user', text)
       addMessage(cid, 'assistant', '')
       setIsStreaming(true)
+      setStreamingConversation(cid)
 
-      const conv = conversations.find((c) => c.id === cid)
+      const conv = useConversationStore.getState().conversations.find((c) => c.id === cid)
       if (conv && conv.title === 'Новый чат') {
         const title = slugFromPrompt(text)
         updateConversationTitle(cid, title)
@@ -168,8 +196,16 @@ export const Chat = () => {
         {
           onContent: (content) => appendChunk(cid, content),
           onReasoning: (reasoning) => appendChunk(cid, '', reasoning),
-          onDone: () => setIsStreaming(false),
-          onError: () => setIsStreaming(false),
+          onToolCall: (toolCall) => setToolCall(cid, toolCall),
+          onToolResult: (toolCall) => updateToolCallStatus(cid, toolCall.status),
+          onDone: () => {
+            setIsStreaming(false)
+            setStreamingConversation(null)
+          },
+          onError: () => {
+            setIsStreaming(false)
+            setStreamingConversation(null)
+          },
         },
         reasoningLevel,
         baseUrl,
@@ -183,12 +219,11 @@ export const Chat = () => {
       send(activeConversationId)
     } else {
       createConversation('Новый чат').then((conv) => {
-        setConversations([...conversations, conv])
-        setActiveConversation(conv.id)
+        addConversation(conv)
         send(conv.id)
       })
     }
-  }, [input, activeConversationId, isStreaming, conversations, addMessage, appendChunk, setConversations, setActiveConversation, renameConversation, provider, reasoningLevel, systemPrompt, baseUrl, modelName])
+  }, [input, activeConversationId, isStreaming, conversations, addMessage, appendChunk, addConversation, renameConversation, provider, reasoningLevel, systemPrompt, baseUrl, modelName])
 
   return (
     <div className={styles.container}>

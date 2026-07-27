@@ -60,22 +60,24 @@ export const ChatPrompt = ({ input, onInputChange, isStreaming, onSend, onStop }
           placeholder="Input prompt..."
           rows={1}
         />
-        <button
-          className={styles.expandButton}
-          onClick={() => setExpanded(true)}
-          type="button"
-          title="Expand"
-        >
-          ⛶
-        </button>
-        <button
-          className={styles.sendButton}
-          onClick={isStreaming ? onStop : onSend}
-          disabled={!isStreaming && !input.trim()}
-          type="button"
-        >
-          {isStreaming ? '■' : '→'}
-        </button>
+        <div className={styles.actions}>
+          <button
+            className={styles.expandButton}
+            onClick={() => setExpanded(true)}
+            type="button"
+            title="Expand"
+          >
+            ⛶
+          </button>
+          <button
+            className={styles.sendButton}
+            onClick={isStreaming ? onStop : onSend}
+            disabled={!isStreaming && !input.trim()}
+            type="button"
+          >
+            {isStreaming ? '■' : '→'}
+          </button>
+        </div>
       </div>
       {expanded && (
         <div className={styles.overlay}>
@@ -96,14 +98,16 @@ export const ChatPrompt = ({ input, onInputChange, isStreaming, onSend, onStop }
               onKeyDown={handleKeyDown}
               placeholder="Input prompt..."
             />
-            <button
-              className={styles.sendButton}
-              onClick={isStreaming ? onStop : onSend}
-              disabled={!isStreaming && !input.trim()}
-              type="button"
-            >
-              {isStreaming ? '■' : '→'}
-            </button>
+            <div className={styles.actions}>
+              <button
+                className={styles.sendButton}
+                onClick={isStreaming ? onStop : onSend}
+                disabled={!isStreaming && !input.trim()}
+                type="button"
+              >
+                {isStreaming ? '■' : '→'}
+              </button>
+            </div>
           </div>
         </div>
       )}

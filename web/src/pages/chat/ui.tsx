@@ -1,17 +1,16 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Chat } from '../../widgets/Chat'
 import { Sidebar } from '../../widgets/Sidebar'
-import { useChatPageStore } from './model/store'
 import { initializePage } from './api/init'
 import styles from './ui.module.css'
 
 export const ChatPage = () => {
-  const loading = useChatPageStore((s) => s.loading)
-  const setLoading = useChatPageStore((s) => s.setLoading)
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    setLoading(true)
     initializePage().finally(() => setLoading(false))
-  }, [setLoading])
+  }, [])
 
   if (loading) {
     return (

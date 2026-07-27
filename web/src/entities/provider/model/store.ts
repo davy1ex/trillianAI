@@ -6,6 +6,7 @@ export const PROVIDER_LABELS: Record<Provider, string> = {
 }
 
 export const OPENROUTER_DEFAULT_MODELS = [
+  'deepseek/deepseek-v4-flash',
   'openai/gpt-4o-mini',
   'openai/gpt-4o',
   'openai/gpt-5',
@@ -17,6 +18,5 @@ export const OPENROUTER_DEFAULT_MODELS = [
   'google/gemini-2.5-pro',
   'meta-llama/llama-4',
   'deepseek/deepseek-chat',
-  'deepseek/deepseek-v4-flash',
   'mistral/mistral-large',
 ]
