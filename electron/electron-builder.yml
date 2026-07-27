@@ -20,6 +20,7 @@ extraResources:
       - "**/*"
 
 mac:
+  icon: resources/icon.png
   target:
     - target: dmg
       arch:
@@ -32,6 +33,7 @@ mac:
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
 
 linux:
+  icon: resources/icon.png
   target:
     - target: AppImage
       arch:
@@ -44,6 +46,7 @@ linux:
   artifactName: ${productName}-${version}-linux-${arch}.${ext}
 
 win:
+  icon: resources/icon.png
   target:
     - target: nsis
       arch:

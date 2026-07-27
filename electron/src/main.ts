@@ -65,11 +65,16 @@ function spawnBackend(): Promise<void> {
 }
 
 function createWindow() {
+  const iconPath = isDev
+    ? path.join(__dirname, '..', '..', '..', 'web', 'public', 'icon.png')
+    : path.join(process.resourcesPath, 'web', 'icon.png')
+
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 800,
     minHeight: 600,
+    icon: iconPath,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),
       contextIsolation: true,
