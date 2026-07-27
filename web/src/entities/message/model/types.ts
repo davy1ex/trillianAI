@@ -6,6 +6,12 @@ export interface ToolCall {
   tool: string
   query: string
   status: ToolCallStatus
+  results?: { title: string; url: string; snippet: string }[]
+  urls?: string[]
+  scrapedPages?: { url: string; title: string; textLength: number }[]
+  totalChunks?: number
+  keptChunks?: number
+  method?: string
 }
 
 export interface Message {

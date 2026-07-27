@@ -128,3 +128,109 @@
   color: var(--text);
   font-size: 16px;
 }
+
+.toolCall {
+  margin-bottom: 4px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pipelineBlock {
+  width: 100%;
+}
+
+.pipelineToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  font-size: 13px;
+  color: var(--text);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.15s;
+}
+
+.pipelineToggle:hover {
+  background: var(--social-bg);
+}
+
+.pipelineIcon {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.pipelineLabel {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.pipelineChevron {
+  font-size: 10px;
+  transition: transform 0.2s;
+  color: var(--text);
+}
+
+.pipelineChevronOpen {
+  transform: rotate(90deg);
+}
+
+.pipelineSpinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: pipelineSpin 0.6s linear infinite;
+}
+
+@keyframes pipelineSpin {
+  to { transform: rotate(360deg); }
+}
+
+.pipelineContent {
+  padding: 4px 0 4px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pipelineLink {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--code-bg);
+  text-decoration: none;
+  transition: background 0.15s;
+}
+
+.pipelineLink:hover {
+  background: var(--social-bg);
+}
+
+.pipelineLinkTitle {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+  line-height: 1.4;
+}
+
+.pipelineLinkUrl {
+  font-size: 11px;
+  color: var(--text);
+  opacity: 0.6;
+  line-height: 1.4;
+}
+
+.pipelineSnippet {
+  font-size: 12px;
+  color: var(--text);
+  opacity: 0.8;
+  line-height: 1.4;
+  margin-top: 2px;
+}

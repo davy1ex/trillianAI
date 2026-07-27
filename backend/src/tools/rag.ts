@@ -70,12 +70,19 @@ interface ScoredChunk {
   method: 'semantic' | 'keyword'
 }
 
-export async function formatContext(opts: RagOptions): Promise<string> {
+export interface RagResult {
+  context: string
+  totalChunks: number
+  keptChunks: number
+  method: string
+}
+
+export async function formatContext(opts: RagOptions): Promise<RagResult> {
   const { query, results, maxTokens = 4000 } = opts
   const t0 = Date.now()
 
   const queryTokens = tokenize(query)
-  if (queryTokens.length === 0) return ''
+  if (queryTokens.length === 0) return { context: '', totalChunks: 0, keptChunks: 0, method: 'none' }
 
   const allChunks: { text: string; title: string; url: string }[] = []
   for (const r of results) {
@@ -91,7 +98,8 @@ export async function formatContext(opts: RagOptions): Promise<string> {
     }
   }
 
-  if (allChunks.length === 0) return 'No relevant results found.\n'
+  const totalChunks = allChunks.length
+  if (totalChunks === 0) return { context: 'No relevant results found.\n', totalChunks: 0, keptChunks: 0, method: 'none' }
 
   const tokenizedChunks = allChunks.map(c => tokenize(c.text))
 
@@ -146,6 +154,7 @@ export async function formatContext(opts: RagOptions): Promise<string> {
     output += 'No relevant results found.\n'
   }
 
-  console.log(`[${ts()}] rag: done in ${Date.now() - t0}ms (${idx} chunks kept)`)
-  return output
+  const usedMethod = scored.length > 0 ? scored[0].method : 'none'
+  console.log(`[${ts()}] rag: done in ${Date.now() - t0}ms (${totalChunks} chunks → ${idx} kept, method=${usedMethod})`)
+  return { context: output, totalChunks, keptChunks: idx, method: usedMethod }
 }

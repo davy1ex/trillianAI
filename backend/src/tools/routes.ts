@@ -35,7 +35,7 @@ router.post('/rag', async (req, res) => {
     (r: any) => r.title && r.url && (r.snippet || r.content),
   )
   try {
-    const context = await formatContext({ query, results: validResults, maxTokens })
+    const { context } = await formatContext({ query, results: validResults, maxTokens })
     res.json({ context })
   } catch (e: any) {
     res.status(502).json({ error: e.message ?? 'RAG failed' })

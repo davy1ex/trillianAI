@@ -199,10 +199,29 @@ export const Chat = () => {
           onReasoning: (reasoning) => appendChunk(cid, '', reasoning),
           onToolCall: (toolCall) => setToolCall(cid, toolCall),
           onToolResult: (toolCall) => updateToolCallStatus(cid, toolCall.status),
-          onScrapingStart: () => updateToolCallStatus(cid, 'scraping'),
-          onScrapingDone: () => updateToolCallStatus(cid, 'rag'),
-          onRagStart: () => updateToolCallStatus(cid, 'rag'),
-          onRagDone: () => updateToolCallStatus(cid, 'inferencing'),
+          onSearchingDone: (data) => {
+            const msgs = useMessageStore.getState().messagesByConversation[cid]
+            const last = msgs?.[msgs.length - 1]
+            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, results: data.results })
+          },
+          onScrapingStart: (data) => {
+            const msgs = useMessageStore.getState().messagesByConversation[cid]
+            const last = msgs?.[msgs.length - 1]
+            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, status: 'scraping', urls: data.urls })
+          },
+          onScrapingDone: (data) => {
+            const msgs = useMessageStore.getState().messagesByConversation[cid]
+            const last = msgs?.[msgs.length - 1]
+            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, status: 'rag', scrapedPages: data.results })
+          },
+          onRagStart: (data) => {
+            updateToolCallStatus(cid, 'rag')
+          },
+          onRagDone: (data) => {
+            const msgs = useMessageStore.getState().messagesByConversation[cid]
+            const last = msgs?.[msgs.length - 1]
+            if (last?.toolCall) setToolCall(cid, { ...last.toolCall, status: 'inferencing', totalChunks: data.totalChunks, keptChunks: data.keptChunks, method: data.method })
+          },
           onDone: () => {
             setIsStreaming(false)
             setStreamingConversation(null)

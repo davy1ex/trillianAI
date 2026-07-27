@@ -147,6 +147,9 @@ router.post('/', async (req, res) => {
   try {
     const searchResults = await searchDuckDuckGo({ query: toolCall.query, limit: 10 })
 
+    const results = searchResults.map(r => ({ title: r.title, url: r.url, snippet: r.snippet }))
+    res.write(`event: searching_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query, total: results.length, results })}\n\n`)
+
     const topUrls = searchResults.slice(0, 5).map(r => r.url)
     messageStore.updateToolCallStatus(cid, assistantMessage.id, 'scraping')
     res.write(`event: scraping_start\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query, urls: topUrls })}\n\n`)
@@ -164,11 +167,12 @@ router.post('/', async (req, res) => {
     }
 
     messageStore.updateToolCallStatus(cid, assistantMessage.id, 'rag')
-    res.write(`event: rag_start\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query })}\n\n`)
+    res.write(`event: rag_start\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query, chunks: 0 })}\n\n`)
 
-    context = await formatContext({ query: toolCall.query, results: searchResults })
+    const { context: ragContext, totalChunks, keptChunks, method } = await formatContext({ query: toolCall.query, results: searchResults })
+    context = ragContext
 
-    res.write(`event: rag_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query })}\n\n`)
+    res.write(`event: rag_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query, totalChunks, keptChunks, method })}\n\n`)
   } catch (err: any) {
     context = `Search results for "${toolCall.query}" could not be retrieved (${err.message}). Answer based on your own knowledge.`
   }

@@ -9,11 +9,12 @@ export interface ChatEventHandlers {
   onContent: (content: string) => void
   onReasoning: (content: string) => void
   onToolCall: (toolCall: ToolCall) => void
-  onToolResult: (toolCall: ToolCall) => void
+  onSearchingDone: (data: { results: { title: string; url: string; snippet: string }[] }) => void
   onScrapingStart: (data: { urls: string[] }) => void
-  onScrapingDone: (data: { pages: number }) => void
-  onRagStart: () => void
-  onRagDone: () => void
+  onScrapingDone: (data: { pages: number; results: { url: string; title: string; textLength: number }[] }) => void
+  onRagStart: (data: { chunks: number }) => void
+  onRagDone: (data: { totalChunks: number; keptChunks: number; method: string }) => void
+  onToolResult: (toolCall: ToolCall) => void
   onDone: (payload: DonePayload) => void
   onError: (error: string) => void
 }
@@ -77,14 +78,16 @@ export function sendChatMessageSSE(
               handlers.onReasoning(parsed.content)
             } else if (currentEvent === 'tool_call') {
               handlers.onToolCall({ tool: parsed.tool, query: parsed.query, status: 'searching' })
+            } else if (currentEvent === 'searching_done') {
+              handlers.onSearchingDone({ results: parsed.results ?? [] })
             } else if (currentEvent === 'scraping_start') {
               handlers.onScrapingStart({ urls: parsed.urls })
             } else if (currentEvent === 'scraping_done') {
-              handlers.onScrapingDone({ pages: parsed.pages })
+              handlers.onScrapingDone({ pages: parsed.pages, results: parsed.results ?? [] })
             } else if (currentEvent === 'rag_start') {
-              handlers.onRagStart()
+              handlers.onRagStart({ chunks: parsed.chunks ?? 0 })
             } else if (currentEvent === 'rag_done') {
-              handlers.onRagDone()
+              handlers.onRagDone({ totalChunks: parsed.totalChunks ?? 0, keptChunks: parsed.keptChunks ?? 0, method: parsed.method ?? '' })
             } else if (currentEvent === 'tool_result') {
               handlers.onToolResult({ tool: parsed.tool, query: parsed.query, status: parsed.status ?? 'inferencing' })
             } else if (currentEvent === 'done') {
