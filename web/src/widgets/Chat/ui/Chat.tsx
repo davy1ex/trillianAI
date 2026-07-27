@@ -139,6 +139,7 @@ export const Chat = () => {
     const last = messages[messages.length - 1]
     if (last.role !== 'assistant' || !last.toolCall) return
     if (last.content.length > 0) return
+    if (last.toolCall.status === 'done') return
     const interval = setInterval(refreshMessages, 2500)
     return () => clearInterval(interval)
   }, [isStreaming, messages, refreshMessages])
@@ -198,13 +199,19 @@ export const Chat = () => {
           onReasoning: (reasoning) => appendChunk(cid, '', reasoning),
           onToolCall: (toolCall) => setToolCall(cid, toolCall),
           onToolResult: (toolCall) => updateToolCallStatus(cid, toolCall.status),
+          onScrapingStart: () => updateToolCallStatus(cid, 'scraping'),
+          onScrapingDone: () => updateToolCallStatus(cid, 'rag'),
+          onRagStart: () => updateToolCallStatus(cid, 'rag'),
+          onRagDone: () => updateToolCallStatus(cid, 'inferencing'),
           onDone: () => {
             setIsStreaming(false)
             setStreamingConversation(null)
+            updateToolCallStatus(cid, 'done')
           },
           onError: () => {
             setIsStreaming(false)
             setStreamingConversation(null)
+            updateToolCallStatus(cid, 'done')
           },
         },
         reasoningLevel,

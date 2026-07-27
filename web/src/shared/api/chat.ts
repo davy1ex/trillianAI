@@ -10,6 +10,10 @@ export interface ChatEventHandlers {
   onReasoning: (content: string) => void
   onToolCall: (toolCall: ToolCall) => void
   onToolResult: (toolCall: ToolCall) => void
+  onScrapingStart: (data: { urls: string[] }) => void
+  onScrapingDone: (data: { pages: number }) => void
+  onRagStart: () => void
+  onRagDone: () => void
   onDone: (payload: DonePayload) => void
   onError: (error: string) => void
 }
@@ -73,8 +77,16 @@ export function sendChatMessageSSE(
               handlers.onReasoning(parsed.content)
             } else if (currentEvent === 'tool_call') {
               handlers.onToolCall({ tool: parsed.tool, query: parsed.query, status: 'searching' })
+            } else if (currentEvent === 'scraping_start') {
+              handlers.onScrapingStart({ urls: parsed.urls })
+            } else if (currentEvent === 'scraping_done') {
+              handlers.onScrapingDone({ pages: parsed.pages })
+            } else if (currentEvent === 'rag_start') {
+              handlers.onRagStart()
+            } else if (currentEvent === 'rag_done') {
+              handlers.onRagDone()
             } else if (currentEvent === 'tool_result') {
-              handlers.onToolResult({ tool: parsed.tool, query: parsed.query, status: 'searched' })
+              handlers.onToolResult({ tool: parsed.tool, query: parsed.query, status: parsed.status ?? 'inferencing' })
             } else if (currentEvent === 'done') {
               handlers.onDone(parsed as DonePayload)
             } else if (currentEvent === 'error') {

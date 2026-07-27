@@ -1,6 +1,6 @@
 export type MessageRole = 'user' | 'assistant'
 
-export type ToolCallStatus = 'searching' | 'searched'
+export type ToolCallStatus = 'searching' | 'scraping' | 'rag' | 'inferencing' | 'done'
 
 export interface ToolCall {
   tool: string

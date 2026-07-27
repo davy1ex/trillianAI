@@ -148,7 +148,13 @@ router.post('/', async (req, res) => {
     const searchResults = await searchDuckDuckGo({ query: toolCall.query, limit: 10 })
 
     const topUrls = searchResults.slice(0, 5).map(r => r.url)
+    messageStore.updateToolCallStatus(cid, assistantMessage.id, 'scraping')
+    res.write(`event: scraping_start\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query, urls: topUrls })}\n\n`)
+
     const scrapeResults = await scrapeUrls(topUrls)
+
+    const scraped = scrapeResults.filter(s => s.content && !s.error).map(s => ({ url: s.url, title: s.title, textLength: s.textLength }))
+    res.write(`event: scraping_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query, pages: scraped.length, results: scraped })}\n\n`)
 
     for (const sr of searchResults) {
       const sc = scrapeResults.find(s => s.url === sr.url)
@@ -157,13 +163,18 @@ router.post('/', async (req, res) => {
       }
     }
 
+    messageStore.updateToolCallStatus(cid, assistantMessage.id, 'rag')
+    res.write(`event: rag_start\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query })}\n\n`)
+
     context = await formatContext({ query: toolCall.query, results: searchResults })
+
+    res.write(`event: rag_done\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query })}\n\n`)
   } catch (err: any) {
     context = `Search results for "${toolCall.query}" could not be retrieved (${err.message}). Answer based on your own knowledge.`
   }
 
-  messageStore.updateToolCallStatus(cid, assistantMessage.id, 'searched')
-  res.write(`event: tool_result\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query })}\n\n`)
+  messageStore.updateToolCallStatus(cid, assistantMessage.id, 'inferencing')
+  res.write(`event: tool_result\ndata: ${JSON.stringify({ tool: 'web_search', query: toolCall.query, status: 'inferencing' })}\n\n`)
   console.log(`[${ts()}] ${elapsed(startTime)} → search done, starting LLM stream`)
 
   // Stream final answer with search context
