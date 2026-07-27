@@ -5,7 +5,11 @@ import { createConversation, updateConversationTitle } from '../../../shared/api
 import type { Conversation } from '../../../entities/conversation'
 import styles from './Sidebar.module.css'
 
-export const Sidebar = () => {
+interface SidebarProps {
+  onToggle?: () => void
+}
+
+export const Sidebar = ({ onToggle }: SidebarProps) => {
   const navigate = useNavigate()
   const conversations = useConversationStore((s) => s.conversations)
   const activeConversationId = useConversationStore((s) => s.activeConversationId)
@@ -46,7 +50,12 @@ export const Sidebar = () => {
 
   return (
     <aside className={styles.sidebar}>
-      <div className={styles.header}>Trillian</div>
+      <div className={styles.header}>
+        <span>Trillian</span>
+        {onToggle && (
+          <button className={styles.toggleBtn} onClick={onToggle} type="button">◀</button>
+        )}
+      </div>
 
       <button className={styles.newButton} onClick={handleNew} type="button">
         + New Chat
