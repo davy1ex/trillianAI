@@ -20,6 +20,7 @@ export interface ChatEventHandlers {
   onToolResult: (toolCall: ToolCall) => void
   onFileOp: (data: { id?: string; tool: string; path?: string; size?: number; content?: string; language?: string; changes?: number; files?: { path: string; language: string }[] }) => void
   onFileContent: (data: { id?: string; tool: string; path: string; content: string; done: boolean; total: number; streamed: number }) => void
+  onSkillActivated: (data: { name: string; description: string }) => void
   onDone: (payload: DonePayload) => void
   onError: (error: string) => void
 }
@@ -105,6 +106,8 @@ export function sendChatMessageSSE(
               handlers.onFileContent(parsed)
             } else if (currentEvent === 'file_written' || currentEvent === 'file_read' || currentEvent === 'file_edited' || currentEvent === 'file_deleted' || currentEvent === 'file_listed') {
               handlers.onFileOp({ id: parsed.id, tool: parsed.tool, path: parsed.path, size: parsed.size, content: parsed.content, language: parsed.language, changes: parsed.changes, files: parsed.files })
+            } else if (currentEvent === 'skill_activated') {
+              handlers.onSkillActivated({ name: parsed.name, description: parsed.description })
             } else if (currentEvent === 'done') {
               handlers.onDone(parsed as DonePayload)
             } else if (currentEvent === 'error') {

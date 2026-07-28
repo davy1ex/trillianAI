@@ -65,9 +65,12 @@ function ReasoningBlock({ message, isStreaming }: { message: Message; isStreamin
   )
 }
 
-function MessageBubble({ message, isStreaming, thinkingPhase }: { message: Message; isStreaming: boolean; thinkingPhase: string | null }) {
+function MessageBubble({ message, isStreaming, thinkingPhase, activeSkill }: { message: Message; isStreaming: boolean; thinkingPhase: string | null; activeSkill: { name: string; description: string } | null }) {
   return (
     <div className={`${styles.message} ${message.role === 'user' ? styles.user : styles.assistant}`}>
+      {message.role === 'assistant' && activeSkill && (
+        <div className={styles.skillBadge}>🧠 {activeSkill.name}<span className={styles.skillDesc}>{activeSkill.description}</span></div>
+      )}
       {message.role === 'assistant' && (message.toolCalls ?? []).map(tc => (
         <ToolCallBlock key={tc.id || `${tc.tool}-${tc.path}`} toolCall={tc} />
       ))}
@@ -106,6 +109,7 @@ export const Chat = () => {
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
   const [thinkingPhase, setThinkingPhase] = useState<string | null>(null)
+  const [activeSkill, setActiveSkill] = useState<{ name: string; description: string } | null>(null)
   const abortRef = useRef<(() => void) | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const autoScrollRef = useRef(true)
@@ -198,6 +202,7 @@ export const Chat = () => {
       autoScrollRef.current = true
       addMessage(cid, 'user', text)
       addMessage(cid, 'assistant', '')
+      setActiveSkill(null)
       setIsStreaming(true)
       setStreamingConversation(cid)
 
@@ -213,7 +218,16 @@ export const Chat = () => {
         cid,
         {
           onContent: (content) => { setThinkingPhase(null); appendChunk(cid, content) },
-          onThinking: (data) => setThinkingPhase(data.phase),
+          onThinking: (data) => {
+            setThinkingPhase(data.phase)
+            if (data.turn && data.turn > 1) {
+              const msgs = useMessageStore.getState().messagesByConversation[cid]
+              const last = msgs?.[msgs.length - 1]
+              if (last && last.role === 'assistant' && last.toolCalls.length > 0 && last.toolCalls.every(t => t.status === 'done')) {
+                addMessage(cid, 'assistant', '')
+              }
+            }
+          },
           onPlan: (data) => { setThinkingPhase(null); setPlan(cid, data.tasks.map(t => ({ description: t.description, status: t.status as 'pending' | 'completed' | 'cancelled' }))) },
           onPlanUpdate: (data) => updatePlanTask(cid, data.completedTaskIndex, data.status as 'completed' | 'cancelled'),
           onReasoning: (reasoning) => appendChunk(cid, '', reasoning),
@@ -276,14 +290,17 @@ export const Chat = () => {
             const last = msgs?.[msgs.length - 1]
             if (last?.toolCalls.length > 0) setToolCall(cid, { status: 'inferencing', totalChunks: data.totalChunks, keptChunks: data.keptChunks, method: data.method })
           },
+          onSkillActivated: (data) => setActiveSkill(data),
           onDone: () => {
             setThinkingPhase(null)
             setIsStreaming(false)
+            setActiveSkill(null)
             setStreamingConversation(null)
           },
           onError: () => {
             setThinkingPhase(null)
             setIsStreaming(false)
+            setActiveSkill(null)
             setStreamingConversation(null)
           },
         },
@@ -312,7 +329,7 @@ export const Chat = () => {
       ) : (
         <div ref={listRef} className={styles.messageList} onScroll={handleScroll}>
           {messages.map((msg) => (
-            <MessageBubble key={msg.id} message={msg} isStreaming={isStreaming && msg === messages[messages.length - 1]} thinkingPhase={isStreaming && msg === messages[messages.length - 1] ? thinkingPhase : null} />
+            <MessageBubble key={msg.id} message={msg} isStreaming={isStreaming && msg === messages[messages.length - 1]} thinkingPhase={isStreaming && msg === messages[messages.length - 1] ? thinkingPhase : null} activeSkill={isStreaming && msg === messages[messages.length - 1] ? activeSkill : null} />
           ))}
         </div>
       )}

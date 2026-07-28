@@ -26,7 +26,7 @@ export const useSettingsStore = create<SettingsState>()(
     (set, get) => ({
       provider: 'openrouter',
       baseUrl: 'http://localhost:1234',
-      modelName: 'openai/gpt-4o-mini',
+      modelName: 'qwen3.5-4b-mtp',
       reasoningLevel: 'on',
       systemPrompt: 'You are a helpful assistant.',
       loaded: false,

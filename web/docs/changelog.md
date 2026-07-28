@@ -90,6 +90,20 @@ SSE соединение не обрывается при уходе со стр
 
 `setMessages` принимает `Message[]` от бэкенда (где может быть старый `toolCall` поле) и нормализует: если `toolCalls` отсутствует, читает `toolCall` и оборачивает в массив.
 
+## Skill activated event
+
+Добавлен `onSkillActivated` handler (`websocket/chat.ts:77-83`):
+- SSE парсер распознаёт `event: skill_activated` с `{ skillName, description }`
+- Chat.tsx: стейт `activeSkill` обновляется при получении
+- MessageBubble показывает `🧠 name — description` badge если `activeSkill` задан
+
+## Thinking: turn-based
+
+`onThinking` в Chat.tsx создаёт новое assistant сообщение если `turn = 2+`:
+- `onThinking({turn})` — первый раз (turn 1) показывает `thinkingPhase` на том же сообщении
+- При turn 2: `addMessage(cid, 'assistant', '')` + инициализация `toolCalls: []`
+- `historyMessages` вычисляется ПОСЛЕ `addMessage` — гарантирует что user сообщение есть в истории для второго turn
+
 ## Plan: только для multi-tool или non-search
 
 План больше не генерируется для single `web_search` запросов. Условие: `firstTools.length > 1 || !firstTools.some(t => t.name === 'web_search')`. Для простого поискового запроса план не показывается.

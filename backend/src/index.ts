@@ -26,7 +26,9 @@ import { chatRoutes } from "./chat/routes";
 import { settingsRoutes } from "./entities/settings/routes";
 import { toolRoutes } from "./tools/routes";
 import { sandboxRoutes } from "./sandbox/routes";
+import { skillRoutes } from "./skills/routes";
 import { initDatabase } from "./db/schema";
+import { scanSkills } from "./skills/manager";
 
 const app = express();
 app.use(cors());
@@ -47,6 +49,7 @@ app.use("/api/models", modelRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/tools", toolRoutes);
+app.use("/api/skills", skillRoutes);
 app.use("/api/sandbox", sandboxRoutes);
 
 app.get("/api/health", (_req, res) => {

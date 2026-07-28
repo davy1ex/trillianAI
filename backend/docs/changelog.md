@@ -61,6 +61,38 @@ TypeScript компилируется в CommonJS (`tsc`, `module: commonjs`). �
 - `plan_update` использует `status` из SSE (может быть `completed` или `cancelled`)
 - `tool_result` больше не содержит `content` файла (только метаданные: `path`, `size`)
 
+## Pi.dev architecture
+
+`routes.ts` полностью переписан:
+- Удалены: `detectToolCall()`, `generatePlan()`, `fallbackPlan()`, `ROUTER_PROMPT`, `PLAN_GENERATION_PROMPT`
+- Вместо 3+ LLM вызовов — один stream с `tools` inline (как pi.dev)
+- `streamChat()` — единая функция для LM Studio и OpenRouter через `/v1/chat/completions` + `stream: true`
+- Агент-цикл: stream → если `tool_calls` → выполнить → пере-стрим → пока текст
+
+## Skill progressive disclosure
+
+- `buildSystemPrompt()` в `skills/manager.ts`: скиллы перечислены name + description (без тела)
+- Добавлен tool `skill_load`: LLM вызывает его, когда решает что скилл подходит
+- `skill_load` эмитит `event: skill_activated` и возвращает полное тело скилла
+- Больше никакого ctrl+f / эмбеддинг-матчинга — LLM сама решает
+
+## Reasoning config
+
+- `reasoningLevel` передаётся в API обоих провайдеров
+- LM Studio: строка (`"off" | "low" | "medium" | "high" | "on"`)
+- OpenRouter: объект `{ effort: "low"|"medium"|"high" }`, `"off"` пропускается
+
+## URL pre-scraping
+
+- Если в промпте есть URL — бекенд скрапит их до первого LLM вызова
+- Контент внедряется в system prompt первого turn
+- LLM сразу видит содержимое страницы, не тратит `web_search`
+
+## Search limit
+
+- `MAX_SEARCHES = 2`: после 2 поисков в последний tool result дописывается `[You have already searched enough. STOP searching and answer based on what you already know.]`
+- Предотвращает бесконечные циклы поиска у многословных моделей
+
 ## Backend store: updateToolCallMeta
 
 Добавлена `updateToolCallMeta(conversationId, messageId, toolIndex, meta)` — обновляет метаданные конкретного тула в массиве toolCalls по индексу. Используется после каждого `executeTool` для сохранения результата (путь, размер, язык и т.д.) в сообщении.
